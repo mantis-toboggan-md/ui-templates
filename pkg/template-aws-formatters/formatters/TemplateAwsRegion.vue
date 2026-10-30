@@ -22,6 +22,11 @@ export default {
       default: null
     },
 
+    label: {
+      type:    String,
+      default: ''
+    },
+
     variableDefinition: {
       type:    Object,
       default: () => {
@@ -60,7 +65,7 @@ export default {
   },
 
   watch: {
-    cloudCredentialId: {
+    credentialId: {
       handler() {
         this.fetchRegionInfo();
       },
@@ -133,7 +138,8 @@ export default {
       required
       :placeholder="placeholder"
       :loading="loading"
-      label="AWS Region"
+      :label="label || t('cluster.machineConfig.amazonEc2.region')"
+      :searchable="true"
       :value="value"
       :options="regionOptions"
       @update:value="e=>$emit('update:value', e)"

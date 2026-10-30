@@ -4,6 +4,7 @@ import NameNsDescription from '@shell/components/form/NameNsDescription';
 import AsyncButton from '@shell/components/AsyncButton';
 import Banner from '@components/Banner/Banner.vue';
 import { Card } from '@components/Card';
+import { RcButton } from '@components/RcButton';
 
 export default {
   name: 'CreateTemplateDialog',
@@ -12,7 +13,8 @@ export default {
     NameNsDescription,
     AsyncButton,
     Banner,
-    Card
+    Card,
+    RcButton
   },
 
   props: {
@@ -84,6 +86,7 @@ export default {
       this.errors = [];
       try {
         await this.model.save();
+        // eslint-disable-next-line n/no-callback-literal
         cb(true);
         setTimeout(() => {
           this.$router.replace(this.doneLocation);
@@ -91,6 +94,7 @@ export default {
         }, 500);
       } catch (e) {
         this.errors = [e];
+        // eslint-disable-next-line n/no-callback-literal
         cb(false);
       }
     },
@@ -118,31 +122,25 @@ export default {
       >
         {{ err }}
       </Banner>
-      <div class="row mb-20">
-        <div class="col span-12">
-          <NameNsDescription
-            :value="model"
-            :namespace-options="namespaceOverride"
-            mode="create"
-          />
-        </div>
-      </div>
+      <NameNsDescription
+        :value="model"
+        :namespace-options="namespaceOverride"
+        mode="create"
+      />
     </template>
     <template #actions>
-      <div class="row mb-20">
-        <div class="col span-12">
-          <button
-            class="btn role-secondary mr-10"
-            @click="close"
-          >
-            Cancel
-          </button>
-          <AsyncButton
-            @click="save"
-          >
-            Save Template
-          </AsyncButton>
-        </div>
+      <div class="dialog-actions">
+        <RcButton
+          type="button"
+          variant="secondary"
+          @click="close"
+        >
+          {{ t('generic.cancel') }}
+        </RcButton>
+        <AsyncButton
+          :action-label="t('uitemplate.dialog.save')"
+          @click="save"
+        />
       </div>
     </template>
   </Card>
@@ -155,9 +153,14 @@ export default {
     border: none !important;
   }
 
-  :deep() .card-actions {
+  .card-actions {
     display: flex;
     justify-content: center;
   }
+}
+
+.dialog-actions {
+  display: flex;
+  gap: var(--gap);
 }
 </style>

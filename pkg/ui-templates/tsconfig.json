@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "allowJs": true,
-    "target": "esnext",
+    "target": "ES2018",
     "module": "esnext",
     // "strict": true, //this causes problems with vuex typing eg "property $store does not exist on type..."
     "jsx": "preserve",

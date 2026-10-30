@@ -2,7 +2,7 @@ import { createYaml } from '@shell/utils/create-yaml';
 import { randomStr } from '@shell/utils/string';
 import LabeledInput from '@components/Form/LabeledInput/LabeledInput.vue';
 import Checkbox from '@components/Form/Checkbox/Checkbox.vue';
-import KeyValue from '@shell/components/form/KeyValue.vue';
+import RcKeyValue from '@shell/components/form/RcKeyValue.vue';
 import ArrayList from '@shell/components/form/ArrayList.vue';
 import LabeledSelect from '@shell/components/form/LabeledSelect.vue';
 import YamlEditor from '@shell/components/YamlEditor.vue';
@@ -14,7 +14,7 @@ import { defineAsyncComponent } from 'vue';
 export const VARIABLE_INPUT_NAMES = {
   TEXT:             'text-var',
   BOOL:             'checkbox-var',
-  BOOL_TOGGLE:       'toggle-var',
+  BOOL_TOGGLE:      'toggle-var',
   MAP:              'keyvalue-var',
   MAP_YAML:         'keyvalue-yaml-var',
   ARRAY:            'arraylist-var',
@@ -96,9 +96,9 @@ export const componentForType = (variable, all, ctx) => {
       break;
     case 'map':
       if (schema.additionalProperties.properties) {
-        out = { component: KeyValue, name: VARIABLE_INPUT_NAMES.MAP_YAML };
+        out = { component: RcKeyValue, name: VARIABLE_INPUT_NAMES.MAP_YAML };
       } else {
-        out = { component: KeyValue, name: VARIABLE_INPUT_NAMES.MAP };
+        out = { component: RcKeyValue, name: VARIABLE_INPUT_NAMES.MAP };
       }
       break;
     case 'array':

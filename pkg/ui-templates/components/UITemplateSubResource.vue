@@ -1,13 +1,14 @@
 <!-- eslint-disable @typescript-eslint/no-empty-function -->
 <script>
 import Variables from './Variables/index.vue';
+import { RcContentGroup } from '@components/Layout';
 
 export default {
   name: 'UITemplateSubResource',
 
   emits: ['remove', 'update:overrides', 'update:resourceVariables', 'validation-passed'],
 
-  components: { Variables },
+  components: { Variables, RcContentGroup },
 
   props: {
     hideOptional: {
@@ -79,7 +80,7 @@ export default {
 </script>
 
 <template>
-  <div>
+  <RcContentGroup>
     <Variables
       :register-before-hook="registerBeforeHook"
       :register-after-hook="registerAfterHook"
@@ -104,5 +105,5 @@ export default {
       :global-variables="globalVariables"
       @update:value="e=>$emit('update:overrides', e)"
     />
-  </div>
+  </RcContentGroup>
 </template>

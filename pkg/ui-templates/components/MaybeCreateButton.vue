@@ -1,6 +1,10 @@
 <script>
+import { RcButton } from '@components/RcButton';
+
 export default {
   name: 'MaybeCreateFromTemplate',
+
+  components: { RcButton },
 
   async fetch() {
     const isClusterScoped = this.$route?.params?.cluster && this.$route.params.cluster !== '_';
@@ -67,12 +71,13 @@ export default {
     v-if="showCreateFromTemplate"
     class="button-container"
   >
-    <router-link
-      class="btn role-secondary"
-      :to="createFromTemplateRoute"
+    <RcButton
+      type="button"
+      variant="secondary"
+      @click="$router.push(createFromTemplateRoute)"
     >
-      Create from Template
-    </router-link>
+      {{ t('uitemplate.createFromTemplate') }}
+    </RcButton>
   </div>
 </template>
 

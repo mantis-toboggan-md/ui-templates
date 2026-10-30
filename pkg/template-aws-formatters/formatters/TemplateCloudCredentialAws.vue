@@ -56,13 +56,11 @@ export default {
 
 <template>
   <SelectCredential
-    class="mr-20"
     :value="value"
     mode="create"
     provider="aws"
     :default-on-cancel="true"
     :showing-form="true"
-    :cancel="cancelCredential"
     @update:value="e=>$emit('update:value', e)"
   />
 </template>

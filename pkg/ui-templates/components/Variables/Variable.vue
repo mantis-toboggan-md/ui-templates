@@ -4,6 +4,7 @@ import isEqual from 'lodash/isEqual';
 import jsyaml from 'js-yaml';
 
 import YamlEditor from '@shell/components/YamlEditor';
+import { Banner } from '@components/Banner';
 import { mapGetters } from 'vuex';
 import { isDefined, openAPIV3SchemaValidators } from '../../utils/validators';
 import { componentForType, isToggle, makeYamlPlaceholders, VARIABLE_INPUT_NAMES } from '../../utils/template-variables';
@@ -11,15 +12,14 @@ import { ANNOTATIONS } from '../../labels-annotations.js';
 import VariableHighlight from './VariableHighlight.vue';
 import { _CREATE } from '@shell/config/query-params';
 
-// how many indentation levels the ui will display
-const MAX_DEPTH = 2;
-
 export default {
   name:  'CCVariable',
   // error is emitted when an error occurs parsing or generating yaml. validation-passed corresponds to validation defined in the clusterclass spec
   emits: ['validation-passed', 'update:value', 'error'],
 
-  components: { YamlEditor, VariableHighlight },
+  components: {
+    YamlEditor, VariableHighlight, Banner
+  },
 
   props: {
     variable: {
@@ -52,11 +52,6 @@ export default {
       default: () => []
     },
 
-    // show/hide all info boxes
-    willOpen: {
-      type:    Boolean,
-      default: true
-    },
 
     // all variable definitions in this section
     allDefinitions: {
@@ -114,6 +109,13 @@ export default {
 
     if (this.isYamlComponent || this.isYamlKeyValueComponent) {
       this.yamlPlaceholder = this.generateYamlPlaceholder();
+    }
+  },
+
+  // the parent counts errors from validation-passed events; a hidden toggled variable must not keep its error counted
+  beforeUnmount() {
+    if (!this.isValid) {
+      this.$emit('validation-passed', true);
     }
   },
 
@@ -219,25 +221,65 @@ export default {
       return this.isCustomComponent && this.variable?.metadata?.annotations?.[ANNOTATIONS.WIDEST];
     },
 
-    /**
-     * Compute how to display variable
-     * 2-per-row or full row
-     * how far indented
-     */
+    isCheckbox() {
+      return this.componentForType?.name === VARIABLE_INPUT_NAMES.BOOL;
+    },
 
-    displayClasses() {
-      const out = {
-        wider:  this.isListComponent,
-        widest: this.isYamlKeyValueComponent || this.isYamlComponent || this.highlighted || this.isSearchComponent || this.isWiderCustomComponent,
+    // single inputs take half the row; lists, yaml and multi-input components take all of it
+    isFullWidth() {
+      return this.isListComponent || this.isYamlComponent || this.isSearchComponent || !!this.isWiderCustomComponent;
+    },
+
+    hasHelp() {
+      return !!this.schema?.description || !!this.variable?.metadata?.annotations?.[ANNOTATIONS.DOCS];
+    },
+
+    // the help banner needs more room above the input than a line of help text
+    helpIsBanner() {
+      return ['warning', 'error'].includes(this.variable?.metadata?.annotations?.[ANNOTATIONS.HIGHLIGHT]);
+    },
+
+    /**
+     * custom components get the formatter props only
+     * a prop they do not declare falls through to their root input and overrides it, e.g. options or type
+     */
+    componentProps() {
+      const shared = {
+        mode:        this.mode,
+        value:       this.displayValue,
+        label:       this.displayLabel,
+        placeholder: this.placeholder,
+        required:    this.variable.required && !this.isResourceOverride,
+        rules:       this.isListComponent ? [] : this.validationRules,
       };
 
-      const toggleLabels = (this.variable?.metadata?.annotations?.[ANNOTATIONS.TOGGLED_BY] || '').split(',').map((n) => n.replace(' ', ''));
-      const toggleDepth = (this.allVariables || []).filter((v) => toggleLabels.includes(v.name))?.length;
+      if (this.isCustomComponent) {
+        return {
+          ...shared,
+          variableDefinition:          this.variable,
+          uitemplate:                  this.uitemplate,
+          globalVariableConfiguration: this.globalVariables,
+          resourceConfiguration:       this.resourceConfiguration,
+          registerBeforeHook:          this.registerBeforeHook,
+          registerAfterHook:           this.registerAfterHook,
+        };
+      }
 
-      if (toggleDepth <= MAX_DEPTH) {
-        out.depth = `depth-${ toggleDepth }`;
-      } else {
-        out.depth = `depth-max`;
+      const out = {
+        ...shared,
+        onLabel:          this.isToggle ? this.displayLabel : undefined,
+        status:           this.annotationError ? 'warning' : null,
+        title:            this.displayLabel,
+        options:          this.variableOptions,
+        type:             this.schema.type === 'number' || this.schema.type === 'integer' ? 'number' : 'text',
+        asMap:            true,
+        resourceType:     this.resourceType,
+        clusterNamespace: this.clusterNamespace,
+      };
+
+      if (this.isListComponent) {
+        out.useRcButton = true;
+        out.addIcon = 'icon-plus';
       }
 
       return out;
@@ -284,11 +326,12 @@ export default {
     },
 
     label() {
-      return !this.isCustomComponent ? this.variable?.metadata?.annotations?.[ANNOTATIONS.LABEL] || this.variable.name : '';
+      // custom components without a label annotation supply their own label
+      return this.variable?.metadata?.annotations?.[ANNOTATIONS.LABEL] || (!this.isCustomComponent ? this.variable.name : '');
     },
 
-    highlighted() {
-      return !!this.variable?.metadata?.annotations?.[ANNOTATIONS.HIGHLIGHT] && !this.isResourceOverride;
+    displayLabel() {
+      return this.withFallback(`capi.variables.${ this.label }`, null, this.label);
     },
 
     isSearchComponent() {
@@ -309,24 +352,6 @@ export default {
 
       return this.value;
     },
-
-    // use description in tooltip if the description isn't being used in a highlight.
-    // If there was an error parsing the variables annotations, include that in the tooltip
-    // and show  a warning icon
-    tooltip() {
-      let out = '';
-
-      if (!this.highlighted && this.schema.description) {
-        out += this.schema.description;
-      }
-
-      if (this.annotationError) {
-        out += this.annotationError;
-      }
-
-      return out;
-    }
-
   },
 
   methods: {
@@ -342,7 +367,7 @@ export default {
         this.$emit('error', msg);
       }
     },
-    setValue(e, toggleOpen) {
+    setValue(e) {
       let out = e;
 
       if (this.isYamlComponent) {
@@ -351,10 +376,6 @@ export default {
         } catch (err) {
           // the yamleditor component will show an error icon if the user has entered invalid yaml + focuses away
         }
-      }
-      if (this.isToggle) {
-        // open the info highlight when toggle switch is enabled
-        toggleOpen(e);
       }
 
       if (this.variableOptions?.length && e === this.noneOption) {
@@ -390,102 +411,103 @@ export default {
   <div
     v-if="componentForType"
     v-show="toggled"
-    :class="{'wider': displayClasses.wider,
-             'widest': displayClasses.widest,
-             [`${componentForType.name}`]: true,
-             [`${displayClasses.depth}`]: true
-    }"
+    :class="componentForType.name"
   >
+    <Banner
+      v-if="annotationError"
+      color="warning"
+      class="m-0 mmb-2"
+      :label="annotationError"
+    />
     <VariableHighlight
-      :is-machine-scoped="isResourceOverride"
-      :mode="mode"
+      v-if="!isCheckbox"
       :variable-def="variable"
-      :variable-value="value"
-      :will-open="willOpen"
-      :is-toggle="isToggle"
+    />
+    <div
+      v-if="isYamlComponent"
+      class="input-label"
+      :class="{'mmt-1': hasHelp && !helpIsBanner, 'mmt-2': hasHelp && helpIsBanner}"
     >
-      <template #highlight="{toggleOpen}">
-        <div
-          v-if="isYamlComponent"
-          class="input-label"
+      {{ displayLabel }}
+      <span
+        v-if="variable.required"
+        class="text-error"
+      >*</span>
+    </div>
+    <div
+      class="input-row"
+      :class="{'mmt-1': hasHelp && !helpIsBanner && !isCheckbox && !isYamlComponent, 'mmt-2': hasHelp && helpIsBanner && !isYamlComponent}"
+    >
+      <component
+        :is="componentForType.component"
+        :id="componentForType.name"
+        :class="{half: !isFullWidth && !isCheckbox}"
+        :aria-label="displayLabel"
+        v-bind="componentProps"
+        @update:value="setValue"
+      >
+        <template
+          v-if="isListComponent"
+          #title
         >
-          {{ variable.name }}
-          <span
-            v-if="variable.required"
-            class="text-error"
-          >*</span>
-        </div>
-        <component
-          :is="componentForType.component"
-          v-if="componentForType"
-          :id="componentForType.name"
-          :register-before-hook="registerBeforeHook"
-          :register-after-hook="registerAfterHook"
-          :mode="mode"
-          :aria-label="withFallback(`capi.variables.${label}`, null, label)"
-          :value="displayValue"
-          :label="!highlighted ? withFallback(`capi.variables.${label}`, null, label) : ' '"
-          :on-label="isToggle ? withFallback(`capi.variables.${label}`, null, label) : undefined"
-          :global-variable-configuration="globalVariables"
-          :resource-configuration="resourceConfiguration"
-          :placeholder="placeholder"
-          :tooltip="tooltip"
-          :status="annotationError ? 'warning' : null"
-          :required="variable.required && !isResourceOverride && !highlighted"
-          :title="!highlighted ? withFallback(`capi.variables.${label}`, null, label) : ' '"
-          :options="variableOptions"
-          :rules="!isListComponent ? validationRules : []"
-          :type="schema.type === 'number' || schema.type === 'integer' ? 'number' : 'text'"
-          :as-map="true"
-          :resource-type="resourceType"
-          :cluster-namespace="clusterNamespace"
-          @update:value="e=>setValue(e, toggleOpen)"
+          <div class="input-label">
+            <span>{{ displayLabel }}
+              <i
+                v-if="!isValid"
+                v-clean-tooltip="validationErrors.join(' ')"
+                class="icon icon-warning"
+              />
+            </span>
+          </div>
+        </template>
+        <template
+          v-if="isCheckbox && hasHelp"
+          #extra
         >
-          <template #title>
-            <div v-if="highlighted">
-              <span />
-            </div>
-            <div
-              v-else
-              class="input-label"
-            >
-              <span>{{ withFallback(`capi.variables.${label}`, null, label) || ' ' }}
-                <i
-                  v-if="schema.description"
-                  v-clean-tooltip="schema.description"
-                  class="icon icon-sm icon-info"
-                />
-                <i
-                  v-if="!isValid"
-                  v-clean-tooltip="validationErrors.join(' ')"
-                  class="icon icon-warning"
-                />
-              </span>
-            </div>
-          </template>
-          <template
-            v-if="isYamlKeyValueComponent && yamlPlaceholder"
-            #value="{queueUpdate, row}"
-          >
-            <YamlEditor
-              :value="yamlPlaceholder || row"
-              @update:value="e=>setYamlMapValue(e, row, queueUpdate)"
-            />
-          </template>
-        </component>
-        <div class="flexbox-newline" />
-      </template>
-    </VariableHighlight>
+          <VariableHighlight
+            :variable-def="variable"
+            :inline="true"
+          />
+        </template>
+        <template
+          v-if="isYamlKeyValueComponent && yamlPlaceholder"
+          #value="{queueUpdate, row}"
+        >
+          <YamlEditor
+            :value="yamlPlaceholder || row"
+            @update:value="e=>setYamlMapValue(e, row, queueUpdate)"
+          />
+        </template>
+      </component>
+    </div>
   </div>
 </template>
 <style lang="scss" scoped>
-.input-label{
+.input-label {
   color: var(--input-label);
-  margin-bottom: 5px;
   display: block;
-  width:100%;
-  .icon-warning{
-    color: var(--error)
+  width: 100%;
+  .icon-warning {
+    color: var(--error);
+  }
+}
+
+// @rancher/shell 3.0.15-rc.4 has no global .input-row rule
+.input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-md);
+  align-self: stretch;
+
+  & > * {
+    flex-grow: 1;
+    flex-basis: 50%;
+  }
+
+  & > .half {
+    flex-grow: 0;
+    flex-basis: calc(50% - var(--gap));
+    min-width: 0;
   }
 }
 </style>

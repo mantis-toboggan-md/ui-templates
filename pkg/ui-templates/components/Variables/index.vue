@@ -3,28 +3,21 @@
 import { mapGetters } from 'vuex';
 // import throttle from 'lodash/throttle';
 
-import { randomStr } from '@shell/utils/string';
 import Variable from './Variable.vue';
-// import { componentForType } from '../../util/uitemplate-variables';
 import { ANNOTATIONS } from '../../labels-annotations.js';
-import GroupPanel from '@shell/components/GroupPanel';
-// import { FORM_SECTIONS } from '../../edit/cluster.x-k8s.io.cluster/ClusterConfig.vue';
-import Accordion from '@components/Accordion/Accordion.vue';
+import { RcSection } from '@components/RcSection';
+import { RcContentGroup } from '@components/Layout';
 import { _CREATE } from '@shell/config/query-params';
 
-export const FORM_SECTIONS = {
-  GENERAL:       'general',
-  CONTROL_PLANE: 'controlplane',
-  NETWORKING:    'networking',
-  WORKERS:       'workers',
-  LABELS:        'labels'
-};
+const MISC_GROUP = 'misc';
+
+const toggledByNames = (def) => (def?.metadata?.annotations?.[ANNOTATIONS.TOGGLED_BY] || '').split(',').map((n) => n.trim()).filter((n) => !!n);
 
 export default {
   name: 'UITemplateVariables',
 
   components: {
-    Variable, GroupPanel, Accordion
+    Variable, RcSection, RcContentGroup
   },
   // error is emitted when an error occurs parsing or generating yaml. validation-passed corresponds to validation defined in the uitemplate spec
   emits: ['validation-passed', 'update:value', 'update-variables', 'error'],
@@ -86,11 +79,6 @@ export default {
       default: ''
     },
 
-    // open/close all info panels
-    willOpen: {
-      type:    Boolean,
-      default: true
-    },
 
     clusterNamespace: {
       type:    String,
@@ -115,12 +103,7 @@ export default {
   },
 
   data() {
-    return {
-      errorCount:  0,
-      rerenderKey: randomStr(), // this key is used on the spacer element so it can be forced to re-calculate its visibility when the cluster class changes
-      expanded:    false,
-      hasHidden:   false
-    };
+    return { errorCount: 0 };
   },
 
   watch: {
@@ -129,12 +112,7 @@ export default {
     },
 
     variableDefinitions(neu, old) {
-      // if (!this.isResourceScoped) {
       this.updateVariableDefaults(neu, old);
-      // }
-      this.$nextTick(() => {
-        this.rerenderKey = randomStr();
-      });
     },
   },
 
@@ -178,10 +156,8 @@ export default {
         // variables with annotation matching this section
         if (this.section) {
           out = this.globalVariableDefinitions.filter((v) => (v?.metadata?.annotations?.[ANNOTATIONS.SECTION] || '').toLowerCase() === this.section);
-          // if this component doesn't have section prop show all variables without section prop
-          // and all variables with a section prop that does not match the list  shown in ClusterConfig (FORM_SECTIONS)
         } else {
-          out = this.globalVariableDefinitions.filter((v) => !Object.values(FORM_SECTIONS).includes((v?.metadata?.annotations?.[ANNOTATIONS.SECTION] || '').toLowerCase()) || !v?.metadata?.annotations?.[ANNOTATIONS.SECTION]);
+          out = this.globalVariableDefinitions;
         }
       } else if (this.resourceOverride) {
         out = [...this.globalVariableDefinitions.filter((v) => this.resourceVariableOverrideNames.includes(v.name))];
@@ -229,7 +205,7 @@ export default {
         const grouped = { };
 
         startWith[section].forEach((spec) => {
-          const group = spec?.metadata?.annotations?.[ANNOTATIONS.GROUP] || 'misc';
+          const group = spec?.metadata?.annotations?.[ANNOTATIONS.GROUP] || MISC_GROUP;
 
           if (!grouped[group]) {
             grouped[group] = [spec];
@@ -263,6 +239,38 @@ export default {
       return out;
     },
 
+    /**
+     * sections, then groups, then runs of variables
+     * a run is a sequence of adjacent variables shown by the same toggled-by variables
+     */
+    layout() {
+      return Object.keys(this.groupedVariableDefinitions || {}).map((sectionName) => {
+        const groups = this.groupedVariableDefinitions[sectionName] || {};
+
+        return {
+          name:   sectionName,
+          title:  this.withFallback(`capi.variables.${ sectionName }`, null, sectionName),
+          groups: Object.keys(groups).map((groupName) => ({
+            name:  groupName,
+            title: groupName === MISC_GROUP ? '' : groupName,
+            runs:  this.runsFor(groups[groupName] || [])
+          }))
+        };
+      });
+    },
+
+    // global variables get one primary section per toboggan.md/section; resource-scoped variables sit in the resource's section
+    sectionWrapper() {
+      if (!this.isResourceScoped) {
+        return { is: 'RcSection', primary: true };
+      }
+      if (this.resourceOverride) {
+        return { is: 'RcSection', primary: false };
+      }
+
+      return { is: 'RcContentGroup' };
+    },
+
     resourceVariableOverrideNames() {
       if (!this.resourceOverride) {
         return [];
@@ -275,6 +283,69 @@ export default {
   },
 
   methods: {
+    runsFor(defs = []) {
+      return defs.reduce((runs, def) => {
+        const toggles = toggledByNames(def);
+        const key = toggles.join(',');
+        const last = runs[runs.length - 1];
+
+        if (last && last.key === key) {
+          last.defs.push(def);
+        } else {
+          runs.push({
+            key, toggles, defs: [def]
+          });
+        }
+
+        return runs;
+      }, []);
+    },
+
+    isToggledOn(toggles = []) {
+      return toggles.every((name) => !!(this.value || []).find((v) => v.name === name)?.value);
+    },
+
+    toggleTitle(toggles = []) {
+      return toggles.map((name) => {
+        const def = this.variableDefinitions.find((d) => d.name === name);
+        const label = def?.metadata?.annotations?.[ANNOTATIONS.LABEL] || name;
+
+        return this.withFallback(`capi.variables.${ label }`, null, label);
+      }).join(', ');
+    },
+
+    sectionProps(section) {
+      if (this.sectionWrapper.is !== 'RcSection') {
+        return {};
+      }
+      if (this.sectionWrapper.primary) {
+        return {
+          type: 'primary', mode: 'with-header', expandable: true, title: section.title
+        };
+      }
+
+      return {
+        type: 'secondary', mode: 'with-header', expandable: true, expanded: false, title: this.t('uitemplate.overrides.title')
+      };
+    },
+
+    variableProps(variableDef) {
+      return {
+        registerBeforeHook:    this.registerBeforeHook,
+        registerAfterHook:     this.registerAfterHook,
+        allDefinitions:        this.variableDefinitions,
+        allVariables:          this.value,
+        variable:              variableDef,
+        value:                 this.valueFor(variableDef),
+        isResourceOverride:    !!this.resourceOverride,
+        globalVariables:       this.globalVariables,
+        uitemplate:            this.uitemplate,
+        resourceConfiguration: this.resourceConfiguration,
+        clusterNamespace:      this.clusterNamespace,
+        mode:                  this.mode,
+      };
+    },
+
     valueFor(variableDef) {
       return (this.value.find((variable) => variable.name === variableDef.name) || {}).value;
     },
@@ -370,321 +441,52 @@ export default {
 
 <template>
   <template v-if="ownedVariableNames && ownedVariableNames.length">
-    <div
-      v-for="(s, key) in groupedVariableDefinitions"
-      :key="key"
-      class="var-group"
+    <component
+      :is="sectionWrapper.is"
+      v-for="layoutSection in layout"
+      :key="layoutSection.name"
+      v-bind="sectionProps(layoutSection)"
     >
-      <Accordion
-        v-if="!section && !isResourceScoped"
-        class="mt-20 "
-        :class="{'machine-group':isResourceScoped}"
-        :title="withFallback(`capi.variables.${key}`, null, key)"
-        :open-initially="!isResourceScoped"
+      <component
+        :is="group.title ? 'RcSection' : 'RcContentGroup'"
+        v-for="group in layoutSection.groups"
+        :key="group.name"
+        v-bind="group.title ? { type: 'secondary', mode: 'with-header', expandable: true, title: group.title } : {}"
       >
-        <div
-          v-for="(group, label) in s"
-          :key="label"
+        <template
+          v-for="run in group.runs"
+          :key="run.key"
         >
-          <GroupPanel
-            v-if="label !== 'misc'"
-            class="ccvariable-group-panel"
-            :label="label"
-          >
-            <div class="variables-group">
-              <template
-                v-for="(variableDef, i) in group"
-                :key="`${variableDef.name}`"
-              >
-                <Variable
-                  :ref="`${variableDef.name}-input`"
-                  :register-before-hook="registerBeforeHook"
-                  :register-after-hook="registerAfterHook"
-                  :all-definitions="variableDefinitions"
-                  :will-open="willOpen"
-                  :all-variables="value"
-                  :variable="variableDef"
-                  :value="valueFor(variableDef)"
-                  :is-resource-override="!!resourceOverride"
-                  :global-variables="globalVariables"
-                  :uitemplate="uitemplate"
-                  :resource-configuration="resourceConfiguration"
-                  :validate-required="!resourceOverride"
-                  :cluster-namespace="clusterNamespace"
-                  @update:value="e=>updateVariables(e, variableDef)"
-                  @validation-passed="updateErrors"
-                  @error="e=>$emit('error', e)"
-                />
-                <div
-                  v-if="group[i+1]"
-                  :key="`${i}-${rerenderKey}`"
-                  class="force-newline"
-                />
-              </template>
-            </div>
-          </GroupPanel>
-          <div
-            v-else
-            class="variables-group no-border"
-          >
-            <template
-              v-for="(variableDef, i) in group"
-
-              :key="`${variableDef.name}`"
+          <template v-if="run.toggles.length">
+            <RcSection
+              v-if="isToggledOn(run.toggles)"
+              type="secondary"
+              mode="no-header"
+              :expandable="false"
+              :title="toggleTitle(run.toggles)"
             >
               <Variable
-                :ref="`${variableDef.name}-input`"
-                :register-before-hook="registerBeforeHook"
-                :register-after-hook="registerAfterHook"
-                :all-definitions="variableDefinitions"
-                :will-open="willOpen"
-                :global-variables="globalVariables"
-                :uitemplate="uitemplate"
-                :resource-configuration="resourceConfiguration"
-                :all-variables="value"
-                :variable="variableDef"
-                :value="valueFor(variableDef)"
-                :validate-required="!resourceOverride"
-                :is-resource-override="!!resourceOverride"
-                :cluster-namespace="clusterNamespace"
+                v-for="variableDef in run.defs"
+                :key="variableDef.name"
+                v-bind="variableProps(variableDef)"
                 @update:value="e=>updateVariables(e, variableDef)"
                 @validation-passed="updateErrors"
                 @error="e=>$emit('error', e)"
               />
-              <div
-                v-if="group[i+1]"
-                :key="`${i}-${rerenderKey}`"
-                class="force-newline"
-              />
-            </template>
-          </div>
-        </div>
-      </Accordion>
-      <div v-else>
-        <div
-          v-if="!!resourceOverride"
-          :style="{cursor: 'pointer'}"
-          class="expander mt-10"
-          @click="()=>expanded=!expanded"
-        >
-          <h5>
-            <i
-              class="icon text-primary"
-              :class="{'icon-chevron-down': expanded, 'icon-chevron-up':!expanded}"
-            />Override Global Variables
-          </h5>
-        </div>
-        <div
-          v-if="expanded || !resourceOverride"
-          :class="{'expandee':expanded}"
-        >
-          <div
-            v-for="(group, label) in s"
-            :key="label"
-          >
-            <GroupPanel
-              v-if="label !== 'misc'"
-              class="ccvariable-group-panel"
-              :label="label"
-            >
-              <div class="variables-group">
-                <template
-                  v-for="(variableDef, i) in group"
-
-                  :key="`${variableDef.name}`"
-                >
-                  <Variable
-                    :ref="`${variableDef.name}-input`"
-                    :register-before-hook="registerBeforeHook"
-                    :register-after-hook="registerAfterHook"
-                    :all-definitions="variableDefinitions"
-                    :will-open="willOpen"
-                    :all-variables="value"
-                    :variable="variableDef"
-                    :value="valueFor(variableDef)"
-                    :is-resource-override="!!resourceOverride"
-                    :global-variables="globalVariables"
-                    :uitemplate="uitemplate"
-                    :resource-configuration="resourceConfiguration"
-                    :validate-required="!resourceOverride"
-                    :cluster-namespace="clusterNamespace"
-                    :mode="mode"
-                    @update:value="e=>updateVariables(e, variableDef)"
-                    @validation-passed="updateErrors"
-                    @error="e=>$emit('error', e)"
-                  />
-                  <div
-                    v-if="group[i+1]"
-                    :key="`${i}-${rerenderKey}`"
-                    class="force-newline"
-                  />
-                </template>
-              </div>
-            </GroupPanel>
-            <div
-              v-else
-              class="variables-group no-border"
-            >
-              <template
-                v-for="(variableDef, i) in group"
-
-                :key="`${variableDef.name}`"
-              >
-                <Variable
-                  :ref="`${variableDef.name}-input`"
-                  :register-before-hook="registerBeforeHook"
-                  :register-after-hook="registerAfterHook"
-                  :all-definitions="variableDefinitions"
-                  :will-open="willOpen"
-                  :global-variables="globalVariables"
-                  :uitemplate="uitemplate"
-                  :resource-configuration="resourceConfiguration"
-                  :all-variables="value"
-                  :variable="variableDef"
-                  :value="valueFor(variableDef)"
-                  :validate-required="!resourceOverride"
-                  :is-resource-override="!!resourceOverride"
-                  :cluster-namespace="clusterNamespace"
-                  :mode="mode"
-                  @update:value="e=>updateVariables(e, variableDef)"
-                  @validation-passed="updateErrors"
-                  @error="e=>$emit('error', e)"
-                />
-                <div
-                  v-if="group[i+1]"
-                  :key="`${i}-${rerenderKey}`"
-                  class="force-newline"
-                />
-              </template>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+            </RcSection>
+          </template>
+          <template v-else>
+            <Variable
+              v-for="variableDef in run.defs"
+              :key="variableDef.name"
+              v-bind="variableProps(variableDef)"
+              @update:value="e=>updateVariables(e, variableDef)"
+              @validation-passed="updateErrors"
+              @error="e=>$emit('error', e)"
+            />
+          </template>
+        </template>
+      </component>
+    </component>
   </template>
 </template>
-
-<style lang="scss" scoped>
-$wider-input: 50%;
-$widest-input: 100%;
-$standard-input: $wider-input;
-
-// not last row
-$row-bottom-margin: 20px;
-
-$group-indent: 5%;
-$group-indent-2: calc($group-indent * 2);
-
-$half-indent: calc($group-indent / 2);
-$half-indent-2: calc($group-indent-2 / 2);
-
-.ccvariable-group-panel {
-  margin: 0px 0px 20px 20px;
-
-  :deep(.group-panel) {
-    padding-right: 0px;
-  }
-
-  :deep(.group-panel-title) {
-    // h3 font size
-    font-size: 18px;
-  }
-}
-
-.machine-group {
- &>*{
-padding: .5em;
- }
- & H3 {
-  margin: 0px;
- }
-}
-
-.expander {
-  margin-top: 5px;
-}
-
-.expandee {
-  margin: 0px  0px 0px $group-indent;
-
-  // make machine pool vars fill space horizontally
-  // these dont have right-side info panels
-  .variables-group {
-    &>*{
-      flex: 0 1 $wider-input;
-      max-width: $wider-input;
-
-    }
-  }
-}
-
-.variables-group {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-
-  &.no-border {
-    margin-right: -16px;
-  }
-
-  &>.force-newline {
-    margin: 0px;
-  }
-
-  &>* {
-    flex: 0 1 $standard-input;
-    margin-bottom: $row-bottom-margin;
-
-    max-width: $standard-input;
-    &.wider:deep() {
-      flex: 0 1 $wider-input;
-      max-width: $wider-input;
-    }
-
-    &.widest:deep() {
-      margin: 0 0 $row-bottom-margin 0;
-
-      flex: 0 1 $widest-input;
-      max-width: $widest-input;
-    }
-
-    &.depth-1:deep() {
-      margin: 0 0 $row-bottom-margin $group-indent;
-
-      flex: 0 1 calc($widest-input - $half-indent);
-      max-width: calc($wider-input - $half-indent);
-    }
-
-    &.depth-1.wider:deep() {
-
-      flex: 0 1 calc($wider-input - $half-indent);
-      max-width: calc($wider-input - $half-indent);
-    }
-
-    &.depth-1.widest:deep() {
-
-      flex: 0 1 calc($widest-input - $half-indent);
-      max-width: calc($widest-input - $half-indent);
-    }
-
-    &.depth-2:deep() {
-      margin: 0 0 $row-bottom-margin $group-indent-2;
-
-      flex: 0 1 calc($widest-input - $half-indent-2);
-      max-width: calc($standard-input - $half-indent-2);
-    }
-
-    &.depth-2.widest:deep() {
-
-        flex: 0 1 calc($widest-input - $half-indent-2);
-        max-width: calc($widest-input - $half-indent-2);
-    }
-
-  }
-  &>.force-newline {
-    flex: 1 0 100%;
-    max-width: initial;
-  }
-}
-</style>

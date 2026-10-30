@@ -56,8 +56,8 @@ export default {
   data() {
     return {
       // spinner on resource input when querying by ns
-      loading:   false,
-      resource:  []
+      loading:  false,
+      resource: []
     };
   },
 
@@ -139,35 +139,50 @@ export default {
 </script>
 
 <template>
-  <div class="row">
-    <div
+  <div class="input-row">
+    <LabeledSelect
       v-if="namespaced"
-      class="col span-6"
-    >
-      <LabeledSelect
-        label-key="tableHeaders.namespace"
-        :mode="mode"
-        :value="namespace"
-        option-label="id"
-        :options="namespaces || []"
-        searchable
-        taggable
-        :rules="rules"
-        @selecting="e=>namespace=e?.id"
-      />
-    </div>
-    <div class="col span-6">
-      <LabeledSelect
-        :value="name"
-        :loading="loading"
-        label-key="tableHeaders.name"
-        :options="resourceNames || []"
-        :mode="mode"
-        taggable
-        searchable
-        :rules="rules"
-        @selecting="e=>name=e"
-      />
-    </div>
+      label-key="tableHeaders.namespace"
+      :mode="mode"
+      :value="namespace"
+      option-label="id"
+      :options="namespaces || []"
+      searchable
+      taggable
+      :rules="rules"
+      @selecting="e=>namespace=e?.id"
+    />
+    <LabeledSelect
+      :value="name"
+      :class="{half: !namespaced}"
+      :loading="loading"
+      label-key="tableHeaders.name"
+      :options="resourceNames || []"
+      :mode="mode"
+      taggable
+      searchable
+      :rules="rules"
+      @selecting="e=>name=e"
+    />
   </div>
 </template>
+
+<style lang="scss" scoped>
+// @rancher/shell 3.0.15-rc.4 has no global .input-row rule
+.input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-md);
+
+  & > * {
+    flex-grow: 1;
+    flex-basis: 50%;
+  }
+
+  & > .half {
+    flex-grow: 0;
+    flex-basis: calc(50% - var(--gap));
+    min-width: 0;
+  }
+}
+</style>

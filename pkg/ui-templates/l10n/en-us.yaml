@@ -24,3 +24,24 @@ error:
   yamlParseError: 'Error parsing yaml in {variable}: '
   parseVariableAnnotation: Error parsing the {variable} {annotation} annotation - this variable may not be displayed correctly.
 
+uitemplate:
+  learnMore: Learn more
+  createFromTemplate: Create from Template
+  dialog:
+    save: Save Template
+  template:
+    title: Template
+    label: Template
+    hideOptional: Hide optional fields
+  overrides:
+    title: Override global values
+  resource:
+    add: Add {resource}
+    remove: Remove {resource} {index}
+  resourceName:
+    machinePool: Machine Pool
+  footer:
+    back: Back
+    review: Review YAML
+    apply: Create
+    saveAsTemplate: Save as a new template

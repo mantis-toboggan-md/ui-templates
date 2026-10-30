@@ -24,6 +24,11 @@ export default {
       default: null
     },
 
+    label: {
+      type:    String,
+      default: ''
+    },
+
     variableDefinition: {
       type:    Object,
       default: () => {
@@ -64,7 +69,7 @@ export default {
   },
 
   watch: {
-    cloudCredentialId: {
+    credentialId: {
       handler() {
         this.fetchVpcInfo();
       },
@@ -99,6 +104,11 @@ export default {
 
     region() {
       return (this.globalVariableConfiguration).find((v) => v.name === 'region')?.value;
+    },
+
+    // subnets are listed for one availability zone; the machine config defaults the zone to a
+    zone() {
+      return (this.globalVariableConfiguration).find((v) => v.name === 'zone')?.value || 'a';
     },
 
     allNetworkOptions() {
@@ -237,10 +247,40 @@ export default {
       required
       :placeholder="placeholder?.subnetId || placeholder?.vpcId || ''"
       :loading="loading"
-      label="Network"
+      :label="label || t('cluster.machineConfig.amazonEc2.selectedNetwork.label')"
       :value="selectedNetwork"
       :options="allNetworkOptions"
+      option-key="value"
+      :searchable="true"
       @update:value="updateNetwork"
-    />
+    >
+      <template #option="opt">
+        <div :class="{'vpc': opt.kind === 'vpc', 'vpc-subnet': opt.kind !== 'vpc'}">
+          <span class="vpc-name">{{ opt.label }}</span><span class="vpc-info">{{ opt.subLabel }}</span>
+        </div>
+      </template>
+    </LabeledSelect>
   </div>
 </template>
+
+<style lang="scss" scoped>
+  .vpc, .vpc-subnet {
+    display: flex;
+    line-height: 30px;
+
+    .vpc-name {
+      font-weight: bold;
+      flex: 1;
+    }
+
+    .vpc-info {
+      font-size: 12px;
+      opacity: 0.7;
+    }
+  }
+
+  .vpc-subnet .vpc-name {
+    font-weight: normal;
+    padding-left: 15px;
+  }
+</style>

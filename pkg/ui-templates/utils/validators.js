@@ -34,23 +34,25 @@ export const openAPIV3SchemaValidators = function(
   } = openAPIV3Schema;
 
   const out = [];
+  // an empty value is checked by the separate required rule; Number('') is 0, which would fail a minimum
+  const isEmptyNumber = (val) => val === undefined || val === null || val === '';
 
   if (maximum) {
     if (exclusiveMaximum) {
-      out.push((val) => Number(val) >= Number(maximum) ? t('validation.exclusiveMaxValue', { key, maximum }) : undefined
+      out.push((val) => !isEmptyNumber(val) && Number(val) >= Number(maximum) ? t('validation.exclusiveMaxValue', { key, maximum }) : undefined
       );
     } else {
-      out.push((val) => Number(val) > Number(maximum) ? t('validation.maxValue', { key, max: maximum }) : undefined
+      out.push((val) => !isEmptyNumber(val) && Number(val) > Number(maximum) ? t('validation.maxValue', { key, max: maximum }) : undefined
       );
     }
   }
 
   if (minimum !== undefined) {
     if (exclusiveMinimum) {
-      out.push((val) => Number(val) <= Number(minimum) ? t('validation.exclusiveMinValue', { key, minimum }) : undefined
+      out.push((val) => !isEmptyNumber(val) && Number(val) <= Number(minimum) ? t('validation.exclusiveMinValue', { key, minimum }) : undefined
       );
     } else {
-      out.push((val) => Number(val) < Number(minimum) ? t('validation.minValue', { key, min: minimum }) : undefined
+      out.push((val) => !isEmptyNumber(val) && Number(val) < Number(minimum) ? t('validation.minValue', { key, min: minimum }) : undefined
       );
     }
   }

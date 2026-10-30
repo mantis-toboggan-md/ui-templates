@@ -1,7 +1,7 @@
 apiVersion: toboggan.md/v1
 kind: Template
 metadata:
-  name: k3s-aws-example
+  name: k3s-aws-simple
   namespace: default
 spec:
   patches:
@@ -14,33 +14,35 @@ spec:
     - path: 'spec.cloudCredentialSecretName'
       target: cluster
       template: '{{variables.cloudCredential}}'
+
+    # machine config names only need to be unique, so they come from the pool position
     - path: 'metadata.name'
       target: machinePool
-      template: '{{variables.name}}-{{variables.poolName}}'
+      template: '{{variables.name}}-pool{{instance.index}}'
     - path: 'region'
       target: machinePool
       template: '{{variables.region}}'
-    - path: 'vpcId'
-      target: machinePool
-      template: '{{variables.network.vpcId}}'
-    - path: 'subnetId'
-      target: machinePool
-      template: '{{variables.network.subnetId}}'
     - path: 'instanceType'
       target: machinePool
-      template: '{{variables.instanceType}}'
+      template: '{{#if (eq variables.size "large")}}t3a.xlarge{{else if (eq variables.size "medium")}}t3a.large{{else}}t3a.medium{{/if}}'
+    # the machine config stores the disk size as a string
+    - path: 'rootSize'
+      target: machinePool
+      template: '"{{#if (eq variables.size "large")}}80{{else if (eq variables.size "medium")}}40{{else}}20{{/if}}"'
+
+    # machine pools: cluster spec entries; runs after the machine config name patch
     - iterate: machinePool
       op: append
       path: 'spec.rkeConfig.machinePools'
       target: cluster
       template: |-
-        name: {{iterate.overrides.poolName}}
+        name: pool{{iterate.index}}
         etcdRole: {{iterate.overrides.etcdRole}}
         controlPlaneRole: {{iterate.overrides.controlPlaneRole}}
         workerRole: {{iterate.overrides.workerRole}}
         hostnamePrefix: ''
         labels: {}
-        quantity: {{iterate.overrides.quantity}}
+        quantity: 1
         unhealthyNodeTimeout: 0m
         machineConfigRef:
           kind: Amazonec2Config
@@ -112,33 +114,65 @@ spec:
             registries:
               configs: {}
               mirrors: {}
-          machineSelectorConfig:
-            - config: {}
-          kubernetesVersion: v1.34.2+k3s1
+          kubernetesVersion: REPLACE_ME
           defaultPodSecurityAdmissionConfigurationTemplateName: ''
           localClusterAuthEndpoint:
             enabled: false
           cloudCredentialSecretName: REPLACE_ME
+    # no vpcId or subnetId: the amazonec2 driver uses the region's default VPC and the default subnet of zone a
     - name: machinePool
       k8s-type: rke-machine-config.cattle.io.amazonec2config
       min: 1
-      max: 9999
+      max: 9
       required: true
       variables:
-      - name: poolName
-        required: true
-        schema:
-          openAPIV3Schema:
-            description: Name of the machine pool. This will be combined with the name of the cluster to ensure all pools have names unique within the Rancher instance.
-            type: string
-      overrides:
-      - etcdRole
-      - controlPlaneRole
-      - workerRole
-      - quantity
-      - region
-      - network
-      - instanceType
+        - name: size
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/label: Machine Size
+          schema:
+            openAPIV3Schema:
+              description: 'small: t3a.medium, 2 vCPU, 4 GiB memory, 20 GB disk. medium: t3a.large, 2 vCPU, 8 GiB memory, 40 GB disk. large: t3a.xlarge, 4 vCPU, 16 GiB memory, 80 GB disk.'
+              type: string
+              default: small
+              enum:
+                - small
+                - medium
+                - large
+        - name: etcdRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: etcd
+          schema:
+            openAPIV3Schema:
+              description: Stores cluster state. Use an odd number of etcd pools.
+              type: boolean
+              default: true
+        - name: controlPlaneRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: Control Plane
+          schema:
+            openAPIV3Schema:
+              description: Runs the Kubernetes API server, scheduler and controller manager.
+              type: boolean
+              default: true
+        - name: workerRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: Worker
+          schema:
+            openAPIV3Schema:
+              description: Runs workloads.
+              type: boolean
+              default: true
       template: |-
         kind: Amazonec2Config
         apiVersion: rke-machine-config.cattle.io/v1
@@ -149,6 +183,7 @@ spec:
           namespace: fleet-default
         openPort: []
         region: us-west-2
+        rootSize: '20'
         securityGroup:
           - rancher-nodes
         securityGroupReadonly: false
@@ -158,122 +193,45 @@ spec:
     - name: machinePool
     - name: cluster
   variables:
-    - metadata:
-        annotations:
-          toboggan.md/component: 'TemplateK3sVersion'
-      name: k3sVersion
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: string
-    - metadata:
-        annotations:
-          toboggan.md/component: 'TemplateCloudCredentialAws'
-          toboggan.md/widest: 'true'
-      name: cloudCredential
-      required: true
-      schema:
-        openAPIV3Schema:
-          description: Rancher cloud credentials allow your Rancher server to communicate with and request compute resources from Amazon Web Services. 
-          type: string
-          default: ''
     - name: name
       required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Cluster Name
       schema:
         openAPIV3Schema:
           type: string
-    - name: clustermembership
+    - name: k3sVersion
+      required: true
       metadata:
         annotations:
-          toboggan.md/component: TemplateClusterMembership
-          toboggan.md/section: Cluster Membership
+          toboggan.md/section: Cluster
+          toboggan.md/component: TemplateK3sVersion
+      schema:
+        openAPIV3Schema:
+          description: Defaults to the newest K3s version available in this Rancher.
+          type: string
+    - name: cloudCredential
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/group: Amazon Web Services
+          toboggan.md/component: TemplateCloudCredentialAws
           toboggan.md/widest: 'true'
-      required: false
       schema:
         openAPIV3Schema:
           type: string
-    - name: etcdRole
-      metadata:
-        annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: boolean
-          default: true
-    - name: controlPlaneRole
-      metadata:
-        annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: boolean
-          default: true
-    - name: workerRole
-      metadata:
-        annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: boolean
-          default: true
-    - name: quantity
-      metadata:
-        annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: integer
-          default: 1
-          maximum: 4
+          default: ''
     - name: region
+      required: true
       metadata:
         annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-          toboggan.md/group: AWS Configuration
+          toboggan.md/section: Cluster
+          toboggan.md/group: Amazon Web Services
           toboggan.md/component: TemplateAwsRegion
-      required: true
       schema:
         openAPIV3Schema:
           type: string
-          default: 'us-west-2'
-    - name: network
-      metadata:
-        annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-          toboggan.md/group: AWS Configuration
-          toboggan.md/component: TemplateAwsVpc
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: object
-          properties:
-            vpcId:
-              type: string
-            subnetId:
-              type: string
-    - name: instanceType
-      metadata:
-        annotations:
-          toboggan.md/section: Default Machine Pool Configuration
-          toboggan.md/group: AWS Configuration
-          toboggan.md/component: TemplateAwsInstanceType
-          toboggan.md/docs: https://aws.amazon.com/ec2/instance-types/
-          toboggan.md/highlight: info
-          toboggan.md/label: EC2 Instance
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: string
-          default: t3a.medium
-          description: K3s server nodes should have at least 2CPU and 2GB RAM. Agent nodes should have at least 1CPU and 512MB RAM.
-          enum:
-            - t3a.micro
-            - t3a.small
-            - t3a.medium
-            - t3a.large
-
-          
+          default: us-west-2

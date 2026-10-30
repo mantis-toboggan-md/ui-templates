@@ -3,8 +3,13 @@ import * as jsyaml from 'js-yaml';
 import Handlebars from 'handlebars';
 import { get, set } from '@shell/utils/object';
 import cloneDeep from 'lodash/cloneDeep';
-import { patch } from 'semver';
 import { isArray } from 'lodash';
+
+// patch templates have no other way to map a select value to a different output value
+Handlebars.registerHelper('eq', (a, b) => a === b);
+
+// JSON is valid YAML: arrays, objects and multi-line strings survive the yaml parse in constructPatchValue
+Handlebars.registerHelper('json', (value) => JSON.stringify(value === undefined ? null : value));
 
 /**
  * Generate YAML manifest using template and variable configuration
@@ -12,6 +17,9 @@ import { isArray } from 'lodash';
  * requestedResources: array of {name, overrides} where name corresponds to some template.resources[].name and overrides is an array of variables {name, value}
  * each time a user adds a resource an entry is added to requestedResources
  */
+
+// an override left empty falls back to the global value, which the override input shows as its placeholder
+const setOverrides = (overrides = []) => overrides.filter((o) => o.value !== undefined && o.value !== null && o.value !== '');
 
 export const generateManifest = (store, uitemplate, variableConfiguration = [], requestedResources = {}) => {
   const { resources, variables, patches } = (uitemplate?.spec || {});
@@ -33,8 +41,8 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
     } catch (e) {
       store.dispatch('notifications/add',
         {
-          level:      NotificationLevel.Warning,
-          title:      `Error generating manifest for resource number${ idx }${ 1 }`,
+          level:   NotificationLevel.Warning,
+          title:   `Error generating manifest for resource number${ idx }${ 1 }`,
           message: e
         }
       );
@@ -46,7 +54,8 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
    * Constructing patch values should use variableConfiguration, with the relevant resources requestedResources.overrides overwriting variableConfiguration values of the same name
    * for each patch in the template, apply to each requestedResources that matches the target of that patch
    */
-  const constructPatchValue = (p = {}, variableConfigs = [], iterateConfig = {}) => {
+  // instance.index is the position of the patched resource among the resources of its name
+  const constructPatchValue = (p = {}, variableConfigs = [], iterateConfig = {}, instanceConfig = {}) => {
     const templateContext = variableConfigs.reduce((all, v) => {
       all[v.name] = v.value;
 
@@ -54,7 +63,9 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
     }, {});
     const patchTemplate = Handlebars.compile(p.template);
 
-    const patchedValue = patchTemplate({ variables: templateContext, iterate: iterateConfig });
+    const patchedValue = patchTemplate({
+      variables: templateContext, iterate: iterateConfig, instance: instanceConfig
+    });
 
     try {
       const objectified = jsyaml.load(patchedValue);
@@ -87,7 +98,7 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
       if (resourcesToIterateThrough.length) {
         resourcesToIterateThrough.forEach((iteratedResource, idx) => {
           const iterateResourceConfiguration = iteratedResource.objectToBePatched || {};
-          const iterateResourceOverrides = iteratedResource.overrides || [];
+          const iterateResourceOverrides = setOverrides(iteratedResource.overrides);
           const iterateResourceVariables = iteratedResource.variables || [];
           const overriddenIterateNames = iterateResourceOverrides.map((o) => o.name);
           const relevantGlobalIterateVariables = variableConfiguration.filter((v) => !overriddenIterateNames.includes(v.name));
@@ -110,17 +121,17 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
           // do patch
           const targetResources = requestedResources[target];
 
-          targetResources.forEach((r) => {
+          targetResources.forEach((r, targetIdx) => {
             const objectToBePatched = r.objectToBePatched;
 
-            const overrides = r.overrides || [];
+            const overrides = setOverrides(r.overrides);
             const resourceVariables = r.variables || [];
 
             const overriddenNames = overrides.map((o) => o.name);
 
             const relevantGlobalVariables = variableConfiguration.filter((v) => !overriddenNames.includes(v.name));
 
-            const patchValue = constructPatchValue(p, [...relevantGlobalVariables, ...overrides, ...resourceVariables], iterateConfig);
+            const patchValue = constructPatchValue(p, [...relevantGlobalVariables, ...overrides, ...resourceVariables], iterateConfig, { index: targetIdx });
 
             if (op === 'append') {
               const currentVal = get(objectToBePatched, p.path);
@@ -139,17 +150,17 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
     } else {
       const targetResources = requestedResources[target];
 
-      targetResources.forEach((r) => {
+      targetResources.forEach((r, targetIdx) => {
         const objectToBePatched = r.objectToBePatched;
 
-        const overrides = r.overrides || [];
+        const overrides = setOverrides(r.overrides);
         const resourceVariables = r.variables || [];
 
         const overriddenNames = overrides.map((o) => o.name);
 
         const relevantGlobalVariables = variableConfiguration.filter((v) => !overriddenNames.includes(v.name));
 
-        const patchValue = constructPatchValue(p, [...relevantGlobalVariables, ...overrides, ...resourceVariables]);
+        const patchValue = constructPatchValue(p, [...relevantGlobalVariables, ...overrides, ...resourceVariables], {}, { index: targetIdx });
 
         if (op === 'append') {
           const currentVal = get(objectToBePatched, p.path);
@@ -180,8 +191,8 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
   } catch (e) {
     store.dispatch('notifications/add',
       {
-        level:      NotificationLevel.Warning,
-        title:      `Error generating manifest`,
+        level:   NotificationLevel.Warning,
+        title:   `Error generating manifest`,
         message: e
       }
     );
