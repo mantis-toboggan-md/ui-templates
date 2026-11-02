@@ -3,7 +3,11 @@ kind: Template
 metadata:
   name: k3s-aws-complex
   namespace: default
+  annotations:
+    field.cattle.io/description: K3s on Amazon EC2 with the Basics and Networking options of the cluster form and the basic EC2 machine options. Instance type, root disk size and IAM instance profile can be overridden per machine pool.
 spec:
+  series: k3s-aws-complex
+  version: 1.0.0
   patches:
     # cluster: basics
     - path: 'metadata.name'

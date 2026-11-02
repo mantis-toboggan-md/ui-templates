@@ -1,0 +1,1012 @@
+# k3s-aws-complex 2.0.0: k3s-aws-complex.yaml (1.0.0) with the cluster options of rke2-capa 2.2.0 that apply to K3s.
+# compare with: diff ../k3s-aws-complex.yaml k3s-aws-complex-2.0.0.yaml
+# added: cluster labels and annotations; the Advanced section with upgrade concurrency and draining, Kubernetes
+#   component arguments, etcd metrics and data directories; a pattern on the NodePort range
+# no toboggan.md/default-version label: which version a series opens on is decided by the admins of each rancher
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: k3s-aws-complex-2-0-0
+  namespace: default
+  annotations:
+    field.cattle.io/description: >-
+      K3s on Amazon EC2 with the Basics and Networking options of the cluster form and the basic EC2 machine options.
+      Instance type, root disk size and IAM instance profile can be overridden per machine pool. New in 2.0.0: cluster
+      labels and annotations, upgrade concurrency and draining, Kubernetes component arguments, etcd metrics and
+      data directories.
+spec:
+  series: k3s-aws-complex
+  version: 2.0.0
+  patches:
+    # cluster: basics
+    - path: 'metadata.name'
+      target: cluster
+      template: '{{variables.name}}'
+    - path: 'metadata.labels'
+      target: cluster
+      template: '{{#if variables.clusterLabels}}{{{json variables.clusterLabels}}}{{/if}}'
+    - path: 'metadata.annotations'
+      target: cluster
+      template: '{{#if variables.clusterAnnotations}}{{{json variables.clusterAnnotations}}}{{/if}}'
+    - path: 'spec.kubernetesVersion'
+      target: cluster
+      template: '{{variables.k3sVersion}}'
+    - path: 'spec.cloudCredentialSecretName'
+      target: cluster
+      template: '{{variables.cloudCredential}}'
+    - path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+      target: cluster
+      template: '{{{json variables.psaTemplate}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.secrets-encryption'
+      target: cluster
+      template: '{{variables.secretsEncryption}}'
+    - path: 'spec.enableNetworkPolicy'
+      target: cluster
+      template: '{{variables.enableNetworkPolicy}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.disable'
+      target: cluster
+      template: |-
+        {{#unless variables.coredns}}
+        - coredns
+        {{/unless}}
+        {{#unless variables.servicelb}}
+        - servicelb
+        {{/unless}}
+        {{#unless variables.traefik}}
+        - traefik
+        {{/unless}}
+        {{#unless variables.localStorage}}
+        - local-storage
+        {{/unless}}
+        {{#unless variables.metricsServer}}
+        - metrics-server
+        {{/unless}}
+
+    # cluster: networking
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+      target: cluster
+      template: '{{{json variables.clusterCidr}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
+      target: cluster
+      template: '{{{json variables.serviceCidr}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
+      target: cluster
+      template: '{{{json variables.clusterDns}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
+      target: cluster
+      template: '{{{json variables.clusterDomain}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+      target: cluster
+      template: '{{{json variables.nodePortRange}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
+      target: cluster
+      template: '{{#if variables.tlsSan}}{{{json variables.tlsSan}}}{{/if}}'
+    - path: 'spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
+      target: cluster
+      template: '{{#if variables.truncateHostnames}}15{{/if}}'
+    - path: 'spec.localClusterAuthEndpoint.enabled'
+      target: cluster
+      template: '{{variables.aceEnabled}}'
+    - path: 'spec.localClusterAuthEndpoint.fqdn'
+      target: cluster
+      template: '{{#if variables.aceEnabled}}{{{json variables.aceFqdn}}}{{/if}}'
+    - path: 'spec.localClusterAuthEndpoint.caCerts'
+      target: cluster
+      template: '{{#if variables.aceEnabled}}{{{json variables.aceCaCerts}}}{{/if}}'
+    - path: 'spec.rkeConfig.networking.stackPreference'
+      target: cluster
+      template: '{{variables.stackPreference}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.flannel-ipv6-masq'
+      target: cluster
+      template: '{{#if variables.flannelIpv6Masq}}true{{/if}}'
+
+    # cluster: advanced
+    - path: 'spec.rkeConfig.machineGlobalConfig.etcd-expose-metrics'
+      target: cluster
+      template: '{{variables.etcdExposeMetrics}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.kube-apiserver-arg'
+      target: cluster
+      template: '{{#if variables.kubeApiserverArgs}}{{{json variables.kubeApiserverArgs}}}{{/if}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.kube-controller-manager-arg'
+      target: cluster
+      template: '{{#if variables.kubeControllerManagerArgs}}{{{json variables.kubeControllerManagerArgs}}}{{/if}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.kube-scheduler-arg'
+      target: cluster
+      template: '{{#if variables.kubeSchedulerArgs}}{{{json variables.kubeSchedulerArgs}}}{{/if}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.kubelet-arg'
+      target: cluster
+      template: '{{#if variables.kubeletArgs}}{{{json variables.kubeletArgs}}}{{/if}}'
+    # rancher stores concurrency as a string: a node count or a percentage
+    - path: 'spec.rkeConfig.upgradeStrategy.controlPlaneConcurrency'
+      target: cluster
+      template: '{{{json variables.controlPlaneConcurrency}}}'
+    - path: 'spec.rkeConfig.upgradeStrategy.controlPlaneDrainOptions.enabled'
+      target: cluster
+      template: '{{variables.drainControlPlane}}'
+    - path: 'spec.rkeConfig.upgradeStrategy.workerConcurrency'
+      target: cluster
+      template: '{{{json variables.workerConcurrency}}}'
+    - path: 'spec.rkeConfig.upgradeStrategy.workerDrainOptions.enabled'
+      target: cluster
+      template: '{{variables.drainWorkers}}'
+    - path: 'spec.rkeConfig.dataDirectories.systemAgent'
+      target: cluster
+      template: '{{{json variables.dataDirSystemAgent}}}'
+    - path: 'spec.rkeConfig.dataDirectories.provisioning'
+      target: cluster
+      template: '{{{json variables.dataDirProvisioning}}}'
+    - path: 'spec.rkeConfig.dataDirectories.k8sDistro'
+      target: cluster
+      template: '{{{json variables.dataDirK8sDistro}}}'
+
+    # machine pools: amazonec2 machine config
+    - path: 'metadata.name'
+      target: machinePool
+      template: '{{variables.name}}-{{variables.poolName}}'
+    - path: 'region'
+      target: machinePool
+      template: '{{variables.region}}'
+    - path: 'zone'
+      target: machinePool
+      template: '{{variables.zone}}'
+    - path: 'vpcId'
+      target: machinePool
+      template: '{{{json variables.network.vpcId}}}'
+    - path: 'subnetId'
+      target: machinePool
+      template: '{{{json variables.network.subnetId}}}'
+    - path: 'instanceType'
+      target: machinePool
+      template: '{{variables.instanceType}}'
+    # the machine config stores the disk size as a string
+    - path: 'rootSize'
+      target: machinePool
+      template: '"{{variables.rootSize}}"'
+    - path: 'iamInstanceProfile'
+      target: machinePool
+      template: '{{{json variables.iamInstanceProfile}}}'
+    - path: 'ipv6AddressCount'
+      target: machinePool
+      template: '{{#if variables.enableIpv6}}"{{variables.ipv6AddressCount}}"{{/if}}'
+    - path: 'ipv6AddressOnly'
+      target: machinePool
+      template: '{{#if variables.enableIpv6}}{{variables.ipv6AddressOnly}}{{/if}}'
+    - path: 'httpProtocolIpv6'
+      target: machinePool
+      template: '{{#if variables.enableIpv6}}{{#if variables.httpProtocolIpv6}}enabled{{else}}disabled{{/if}}{{/if}}'
+    - path: 'enablePrimaryIpv6'
+      target: machinePool
+      template: '{{#if variables.enableIpv6}}{{variables.enablePrimaryIpv6}}{{/if}}'
+
+    # machine pools: cluster spec entries; runs after the machine config name patch
+    - iterate: machinePool
+      op: append
+      path: 'spec.rkeConfig.machinePools'
+      target: cluster
+      template: |-
+        name: {{iterate.overrides.poolName}}
+        etcdRole: {{iterate.overrides.etcdRole}}
+        controlPlaneRole: {{iterate.overrides.controlPlaneRole}}
+        workerRole: {{iterate.overrides.workerRole}}
+        hostnamePrefix: ''
+        labels: {}
+        quantity: {{iterate.overrides.quantity}}
+        unhealthyNodeTimeout: 0m
+        machineConfigRef:
+          kind: Amazonec2Config
+          name: {{iterate.resource.metadata.name}}
+        drainBeforeDelete: true
+  resources:
+    - name: cluster
+      k8s-type: provisioning.cattle.io.cluster
+      max: 1
+      min: 1
+      required: true
+      template: |-
+        type: provisioning.cattle.io.cluster
+        kind: Cluster
+        apiVersion: provisioning.cattle.io/v1
+        metadata:
+          namespace: fleet-default
+          name: REPLACE_ME
+        spec:
+          rkeConfig:
+            chartValues: {}
+            upgradeStrategy:
+              controlPlaneConcurrency: '1'
+              controlPlaneDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+              workerConcurrency: '1'
+              workerDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+            dataDirectories:
+              systemAgent: ''
+              provisioning: ''
+              k8sDistro: ''
+            machineGlobalConfig:
+              disable-cloud-controller: false
+              disable-kube-proxy: false
+              disable-scheduler: false
+              etcd-expose-metrics: false
+              disable-apiserver: false
+              disable-controller-manager: false
+              disable-etcd: false
+              disable-network-policy: false
+              etcd-s3-bucket-lookup-type: auto
+              secrets-encryption: false
+              secrets-encryption-provider: aescbc
+            machineSelectorConfig:
+              - config:
+                  protect-kernel-defaults: false
+                  selinux: false
+                  docker: false
+            etcd:
+              disableSnapshots: false
+              s3: null
+              snapshotRetention: 5
+              snapshotScheduleCron: 0 */5 * * *
+            networking: {}
+            registries:
+              configs: {}
+              mirrors: {}
+          kubernetesVersion: REPLACE_ME
+          defaultPodSecurityAdmissionConfigurationTemplateName: ''
+          localClusterAuthEndpoint:
+            enabled: false
+          cloudCredentialSecretName: REPLACE_ME
+    - name: machinePool
+      k8s-type: rke-machine-config.cattle.io.amazonec2config
+      min: 1
+      max: 9999
+      required: true
+      variables:
+        - name: poolName
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/label: Pool Name
+          schema:
+            openAPIV3Schema:
+              description: Combined with the cluster name, so pool names only need to be unique within this cluster.
+              type: string
+        - name: quantity
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/label: Machine Count
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_machine_count
+          schema:
+            openAPIV3Schema:
+              description: The number of machines in this pool.
+              type: integer
+              default: 1
+              minimum: 1
+        - name: etcdRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: etcd
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_roles
+          schema:
+            openAPIV3Schema:
+              description: Machines that store cluster state. Use an odd number of etcd machines across all pools.
+              type: boolean
+              default: true
+        - name: controlPlaneRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: Control Plane
+          schema:
+            openAPIV3Schema:
+              description: Machines that run the Kubernetes API server, scheduler and controller manager.
+              type: boolean
+              default: true
+        - name: workerRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: Worker
+          schema:
+            openAPIV3Schema:
+              description: Machines that run workloads.
+              type: boolean
+              default: true
+      overrides:
+        - instanceType
+        - rootSize
+        - iamInstanceProfile
+      template: |-
+        kind: Amazonec2Config
+        apiVersion: rke-machine-config.cattle.io/v1
+        instanceType: t3a.medium
+        metadata:
+          annotations: {}
+          labels: {}
+          namespace: fleet-default
+        openPort: []
+        region: us-west-2
+        securityGroup:
+          - rancher-nodes
+        securityGroupReadonly: false
+        zone: a
+        type: rke-machine-config.cattle.io.amazonec2config
+  resourceDefaults:
+    - name: machinePool
+      variables:
+        - name: poolName
+          value: pool1
+    - name: cluster
+  variables:
+    # Cluster
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Cluster Name
+      schema:
+        openAPIV3Schema:
+          type: string
+    - name: clusterLabels
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Labels
+      schema:
+        openAPIV3Schema:
+          description: Labels on the cluster resource, for example to target the cluster from Fleet cluster groups.
+          type: object
+          additionalProperties:
+            type: string
+    - name: clusterAnnotations
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Annotations
+      schema:
+        openAPIV3Schema:
+          description: Annotations on the cluster resource.
+          type: object
+          additionalProperties:
+            type: string
+    - name: cloudCredential
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/component: TemplateCloudCredentialAws
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          description: Rancher cloud credentials allow your Rancher server to communicate with and request compute resources from Amazon Web Services.
+          type: string
+          default: ''
+
+    # Basics
+    - name: k3sVersion
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/component: TemplateK3sVersion
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_kubernetes_version
+      schema:
+        openAPIV3Schema:
+          description: The K3s version installed on every machine. The newest release is selected by default.
+          type: string
+    - name: psaTemplate
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Pod Security Admission Configuration Template
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_pod_security_admission_configuration_template
+      schema:
+        openAPIV3Schema:
+          description: The default pod security admission configuration for the cluster. None leaves pod security admission unconfigured.
+          type: string
+          default: ''
+          enum:
+            - ''
+            - rancher-privileged
+            - rancher-restricted
+    - name: secretsEncryption
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Encrypt Secrets
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_encrypt_secrets
+      schema:
+        openAPIV3Schema:
+          description: Encrypt secrets at rest in the datastore.
+          type: boolean
+          default: false
+    - name: enableNetworkPolicy
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Project Network Isolation
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_project_network_isolation
+      schema:
+        openAPIV3Schema:
+          description: Block traffic between projects. Pods in one project cannot reach pods in another project.
+          type: boolean
+          default: false
+    - name: coredns
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: CoreDNS
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_coredns
+      schema:
+        openAPIV3Schema:
+          description: In-cluster DNS. Disable only if you deploy another DNS provider.
+          type: boolean
+          default: true
+    - name: servicelb
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Klipper Service Load Balancer
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_klipper_service_lb
+      schema:
+        openAPIV3Schema:
+          description: Exposes LoadBalancer services on the host ports of the nodes.
+          type: boolean
+          default: true
+    - name: traefik
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Traefik Ingress
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_traefik_ingress
+      schema:
+        openAPIV3Schema:
+          description: The default ingress controller.
+          type: boolean
+          default: true
+    - name: localStorage
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Local Storage
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_local_storage
+      schema:
+        openAPIV3Schema:
+          description: Provisions persistent volumes from node-local storage.
+          type: boolean
+          default: true
+    - name: metricsServer
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Metrics Server
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_metrics_server
+      schema:
+        openAPIV3Schema:
+          description: Resource metrics for kubectl top and the horizontal pod autoscaler.
+          type: boolean
+          default: true
+
+    # Networking
+    - name: clusterCidr
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: Cluster CIDR
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_cluster_cidr
+      schema:
+        openAPIV3Schema:
+          description: IP range for pod IPs. Cluster networking values cannot be changed after the cluster is created.
+          type: string
+          default: 10.42.0.0/16
+    - name: serviceCidr
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: Service CIDR
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_service_cidr
+      schema:
+        openAPIV3Schema:
+          description: IP range for service cluster IPs. Must not overlap the cluster CIDR.
+          type: string
+          default: 10.43.0.0/16
+    - name: nodePortRange
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: NodePort Service Port Range
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_nodeport_service_port_range
+      schema:
+        openAPIV3Schema:
+          description: The port range reserved on every node for NodePort services, as first-last.
+          type: string
+          default: 30000-32767
+          pattern: '^[0-9]{1,5}-[0-9]{1,5}$'
+    - name: clusterDns
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Cluster DNS
+          toboggan.md/label: Cluster DNS
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_cluster_dns
+      schema:
+        openAPIV3Schema:
+          description: IP address of the cluster DNS service. Must be within the service CIDR.
+          type: string
+          default: 10.43.0.10
+    - name: clusterDomain
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Cluster DNS
+          toboggan.md/label: Cluster Domain
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_cluster_domain
+      schema:
+        openAPIV3Schema:
+          description: The DNS domain of services and pods in the cluster.
+          type: string
+          default: cluster.local
+    - name: truncateHostnames
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Hostnames
+          toboggan.md/label: Truncate Hostnames
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_truncate_hostnames
+      schema:
+        openAPIV3Schema:
+          description: Truncate hostnames to 15 characters for NetBIOS compatibility.
+          type: boolean
+          default: false
+    - name: tlsSan
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Hostnames
+          toboggan.md/label: TLS Alternate Names
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_tls_alternate_names
+      schema:
+        openAPIV3Schema:
+          description: Additional hostnames or IP addresses added as subject alternative names on the server TLS certificate.
+          type: array
+          items:
+            type: string
+    - name: aceEnabled
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/label: Enable the authorized cluster endpoint
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_authorized_cluster_endpoint
+      schema:
+        openAPIV3Schema:
+          description: Lets kubectl reach the cluster API directly instead of through the Rancher server.
+          type: boolean
+          default: false
+    - name: aceFqdn
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/toggled-by: aceEnabled
+          toboggan.md/label: FQDN
+      schema:
+        openAPIV3Schema:
+          description: A FQDN which will resolve to the healthy control plane nodes of the cluster.
+          type: string
+    - name: aceCaCerts
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/toggled-by: aceEnabled
+          toboggan.md/label: CA Certificates
+          toboggan.md/component: TemplateMultilineText
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          description: Certificates required for the client to successfully verify the validity of the certificate returned by the endpoint.
+          type: string
+    - name: stackPreference
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Networking Stack Preference
+          toboggan.md/label: Stack Preference
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_stack_preference
+      schema:
+        openAPIV3Schema:
+          description: The networking stack used by the cluster. ipv4 uses 127.0.0.1, dual uses localhost and ipv6 uses [::1].
+          type: string
+          default: dual
+          enum:
+            - ipv4
+            - ipv6
+            - dual
+    - name: flannelIpv6Masq
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Networking Stack Preference
+          toboggan.md/label: Enable Flannel IPv6 Masquerade
+      schema:
+        openAPIV3Schema:
+          description: Enable IPv6 NAT for pods. Use it when the IPv6 addresses are not publicly routed, for example in the ULA range.
+          type: boolean
+          default: false
+
+    # Advanced
+    - name: controlPlaneConcurrency
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Control Plane Upgrades
+          toboggan.md/label: Control Plane Concurrency
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_control_plane_concurrency
+      schema:
+        openAPIV3Schema:
+          description: How many control plane machines are upgraded at a time, as a number of machines (1) or a percentage (10%).
+          type: string
+          default: '1'
+          pattern: '^([1-9][0-9]*|([1-9][0-9]?|100)%)$'
+    - name: drainControlPlane
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Control Plane Upgrades
+          toboggan.md/label: Drain control plane machines
+      schema:
+        openAPIV3Schema:
+          description: Evict the pods on each control plane machine before it is upgraded. Draining moves workloads off the machine first; without it the upgrade is faster, but pods may be restarted in place.
+          type: boolean
+          default: false
+    - name: workerConcurrency
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Worker Upgrades
+          toboggan.md/label: Worker Concurrency
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/k3s-cluster-configuration#_worker_concurrency
+      schema:
+        openAPIV3Schema:
+          description: How many worker machines are upgraded at a time, as a number of machines (1) or a percentage (10%).
+          type: string
+          default: '1'
+          pattern: '^([1-9][0-9]*|([1-9][0-9]?|100)%)$'
+    - name: drainWorkers
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Worker Upgrades
+          toboggan.md/label: Drain worker machines
+      schema:
+        openAPIV3Schema:
+          description: Evict the pods on each worker machine before it is upgraded. Draining moves workloads off the machine first; without it the upgrade is faster, but pods may be restarted in place.
+          type: boolean
+          default: false
+    - name: kubeApiserverArgs
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Kubernetes Components
+          toboggan.md/label: API Server Arguments
+          toboggan.md/docs: https://docs.k3s.io/cli/server#customized-flags-for-kubernetes-processes
+      schema:
+        openAPIV3Schema:
+          description: Extra kube-apiserver flags on every control plane machine, one per row without the leading dashes, for example audit-log-maxage=30.
+          type: array
+          items:
+            type: string
+    - name: kubeControllerManagerArgs
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Kubernetes Components
+          toboggan.md/label: Controller Manager Arguments
+      schema:
+        openAPIV3Schema:
+          description: Extra kube-controller-manager flags on every control plane machine, one per row without the leading dashes.
+          type: array
+          items:
+            type: string
+    - name: kubeSchedulerArgs
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Kubernetes Components
+          toboggan.md/label: Scheduler Arguments
+      schema:
+        openAPIV3Schema:
+          description: Extra kube-scheduler flags on every control plane machine, one per row without the leading dashes.
+          type: array
+          items:
+            type: string
+    - name: kubeletArgs
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Kubernetes Components
+          toboggan.md/label: Kubelet Arguments
+      schema:
+        openAPIV3Schema:
+          description: Extra kubelet flags on every machine, one per row without the leading dashes, for example max-pods=200.
+          type: array
+          items:
+            type: string
+    - name: etcdExposeMetrics
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Kubernetes Components
+          toboggan.md/label: Expose etcd metrics
+      schema:
+        openAPIV3Schema:
+          description: Expose etcd metrics on the public interface of every etcd machine. When off, the metrics are only available inside the cluster.
+          type: boolean
+          default: false
+    - name: dataDirSystemAgent
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Data Directories
+          toboggan.md/label: System Agent Directory
+          toboggan.md/highlight: warning
+      schema:
+        openAPIV3Schema:
+          description: The data directories cannot be changed after the cluster is created. Leave each empty for the default. This one holds the Rancher system agent's connection information and plans.
+          type: string
+          default: ''
+          pattern: '^/.*'
+    - name: dataDirProvisioning
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Data Directories
+          toboggan.md/label: Provisioning Directory
+      schema:
+        openAPIV3Schema:
+          description: Holds the provisioning files Rancher writes to each machine.
+          type: string
+          default: ''
+          pattern: '^/.*'
+    - name: dataDirK8sDistro
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: Data Directories
+          toboggan.md/label: Kubernetes Distribution Directory
+      schema:
+        openAPIV3Schema:
+          description: The K3s data directory.
+          type: string
+          default: ''
+          pattern: '^/.*'
+
+    # Cluster Membership
+    - name: clustermembership
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster Membership
+          toboggan.md/component: TemplateClusterMembership
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          type: string
+
+    # Machine Configuration
+    - name: region
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Location
+          toboggan.md/component: TemplateAwsRegion
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_region
+      schema:
+        openAPIV3Schema:
+          description: The AWS region of every machine in the cluster.
+          type: string
+          default: us-west-2
+    - name: zone
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Location
+          toboggan.md/component: TemplateAwsZone
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_zone
+      schema:
+        openAPIV3Schema:
+          description: The availability zone within the region. Subnets are listed for this zone.
+          type: string
+          default: a
+    - name: network
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Location
+          toboggan.md/component: TemplateAwsVpc
+          toboggan.md/label: VPC/Subnet
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_vpc_subnet
+      schema:
+        openAPIV3Schema:
+          description: Subnets are listed for the selected availability zone. Selecting a VPC lets AWS choose the subnet.
+          type: object
+          properties:
+            vpcId:
+              type: string
+            subnetId:
+              type: string
+    - name: instanceType
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance
+          toboggan.md/component: TemplateAwsInstanceType
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_instance_type
+      schema:
+        openAPIV3Schema:
+          description: K3s server nodes should have at least 2 CPU and 2 GB RAM. Agent nodes should have at least 1 CPU and 512 MB RAM.
+          type: string
+          default: t3a.medium
+    - name: rootSize
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance
+          toboggan.md/label: Root Disk Size (GB)
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_root_disk_size
+      schema:
+        openAPIV3Schema:
+          description: The size of the root disk of each machine.
+          type: integer
+          default: 16
+          minimum: 8
+    - name: iamInstanceProfile
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance
+          toboggan.md/label: IAM Instance Profile Name
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_iam_instance_profile_name
+      schema:
+        openAPIV3Schema:
+          description: Kubernetes AWS cloud provider support requires an appropriate instance profile.
+          type: string
+    - name: enableIpv6
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: IPv6
+          toboggan.md/label: Enable IPv6
+      schema:
+        openAPIV3Schema:
+          description: For dual-stack networking set the stack preference to dual; for an IPv6-only cluster set it to ipv6.
+          type: boolean
+          default: false
+    - name: ipv6AddressCount
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: IPv6
+          toboggan.md/toggled-by: enableIpv6
+          toboggan.md/label: IPv6 Address Count
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_ipv6_address_count
+      schema:
+        openAPIV3Schema:
+          description: The number of IPv6 addresses to assign to the network interface.
+          type: integer
+          default: 1
+          minimum: 1
+    - name: ipv6AddressOnly
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: IPv6
+          toboggan.md/toggled-by: enableIpv6
+          toboggan.md/label: IPv6 address only
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_ipv6_address_only
+      schema:
+        openAPIV3Schema:
+          description: Assign only IPv6 addresses to the instance. Requires a dual-stack or IPv6-only subnet.
+          type: boolean
+          default: false
+    - name: httpProtocolIpv6
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: IPv6
+          toboggan.md/toggled-by: enableIpv6
+          toboggan.md/label: Enable IPv6 endpoint for instance metadata service
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_http_protocol_ipv6
+      schema:
+        openAPIV3Schema:
+          description: Lets the instance reach the EC2 instance metadata service over IPv6.
+          type: boolean
+          default: false
+    - name: enablePrimaryIpv6
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: IPv6
+          toboggan.md/toggled-by: enableIpv6
+          toboggan.md/label: Enable primary IPv6
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/downstream-cluster-configuration/machine-configuration/amazon-ec2#_enable_primary_ipv6
+      schema:
+        openAPIV3Schema:
+          description: Designates the first assigned IPv6 address as the primary address, so the instance keeps a consistent IPv6 address. This option does not control whether IPv6 addresses are assigned.
+          type: boolean
+          default: false

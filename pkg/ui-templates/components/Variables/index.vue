@@ -1,5 +1,6 @@
 <!-- eslint-disable @typescript-eslint/no-empty-function -->
 <script>
+import { toRaw } from 'vue';
 import { mapGetters } from 'vuex';
 // import throttle from 'lodash/throttle';
 
@@ -8,10 +9,10 @@ import { ANNOTATIONS } from '../../labels-annotations.js';
 import { RcSection } from '@components/RcSection';
 import { RcContentGroup } from '@components/Layout';
 import { _CREATE } from '@shell/config/query-params';
+import { isDefined, variableErrors } from '../../utils/validators';
+import { needsInputIn, toggledByNames } from '../../utils/template-variables';
 
 const MISC_GROUP = 'misc';
-
-const toggledByNames = (def) => (def?.metadata?.annotations?.[ANNOTATIONS.TOGGLED_BY] || '').split(',').map((n) => n.trim()).filter((n) => !!n);
 
 export default {
   name: 'UITemplateVariables',
@@ -103,20 +104,42 @@ export default {
   },
 
   data() {
-    return { errorCount: 0 };
+    return { errorCount: 0, attentionSnapshot: null };
   },
 
   watch: {
-    errorCount(neu) {
-      this.$emit('validation-passed', !neu);
+    // children only report when invalid, so a form that is valid on mount needs the initial state emitted
+    errorCount: {
+      handler(neu) {
+        this.$emit('validation-passed', !neu);
+      },
+      immediate: true
     },
 
     variableDefinitions(neu, old) {
       this.updateVariableDefaults(neu, old);
     },
+
+    // defaults are applied by the parent after created(), so the snapshot waits a tick
+    hideOptional: {
+      handler(neu) {
+        this.attentionSnapshot = null;
+        if (neu) {
+          this.$nextTick(() => {
+            this.attentionSnapshot = this.namesNeedingAttention();
+          });
+        }
+      },
+      immediate: true
+    },
   },
 
   created() {
+    // whether each section and group starts open, decided when it is first shown
+    // RcSection follows its expanded prop, so a section would close when a switch inside it is turned off
+    // not reactive: written during render
+    this.sectionOpen = new WeakMap();
+    this.groupOpen = new WeakMap();
     // if (!this.isResourceScoped) {
     this.updateVariableDefaults(this.variableDefinitions, []);
     // }
@@ -164,11 +187,33 @@ export default {
       } else {
         out = this.resourceScopedVariableDefinitions;
       }
-      if (this.hideOptional) {
-        out = out.filter((v) => v.required);
-      }
 
       return out;
+    },
+
+    /**
+     * names of the variables shown while hideOptional is on, or null when every variable is shown
+     * fields that needed input when hiding started stay visible while they are filled in, so they do not vanish while typing
+     * fields in error are always shown, with the toggles that show them
+     */
+    shownWhileHiding() {
+      if (!this.hideOptional) {
+        return null;
+      }
+      const names = new Set(this.attentionSnapshot || this.namesNeedingAttention());
+
+      this.variableDefinitions.forEach((def) => {
+        if (this.isRendered(def) && this.errorsFor(def).length) {
+          names.add(def.name);
+        }
+      });
+      this.variableDefinitions.forEach((def) => {
+        if (names.has(def.name)) {
+          toggledByNames(def).forEach((toggle) => names.add(toggle));
+        }
+      });
+
+      return names;
     },
 
     // group variables by section
@@ -243,20 +288,24 @@ export default {
      * sections, then groups, then runs of variables
      * a run is a sequence of adjacent variables shown by the same toggled-by variables
      */
+    // groups with nothing rendered, and sections with no groups, are left out
     layout() {
       return Object.keys(this.groupedVariableDefinitions || {}).map((sectionName) => {
         const groups = this.groupedVariableDefinitions[sectionName] || {};
 
         return {
-          name:   sectionName,
-          title:  this.withFallback(`capi.variables.${ sectionName }`, null, sectionName),
-          groups: Object.keys(groups).map((groupName) => ({
-            name:  groupName,
-            title: groupName === MISC_GROUP ? '' : groupName,
-            runs:  this.runsFor(groups[groupName] || [])
-          }))
+          name:     sectionName,
+          title:    this.withFallback(`capi.variables.${ sectionName }`, null, sectionName),
+          expanded: !this.resourceOverride && this.startsOpen(this.sectionOpen, Object.values(groups).flat()),
+          groups:   Object.keys(groups).map((groupName) => ({
+            name:     groupName,
+            title:    groupName === MISC_GROUP ? '' : groupName,
+            // override inputs fall back to the global value, so they are never required
+            expanded: !this.resourceOverride && this.startsOpen(this.groupOpen, groups[groupName]),
+            runs:     this.runsFor((groups[groupName] || []).filter((def) => !this.shownWhileHiding || this.shownWhileHiding.has(def.name)))
+          })).filter((group) => group.runs.some((run) => !run.toggles.length || this.isToggledOn(run.toggles)))
         };
-      });
+      }).filter((section) => section.groups.length);
     },
 
     // global variables get one primary section per toboggan.md/section; resource-scoped variables sit in the resource's section
@@ -283,6 +332,28 @@ export default {
   },
 
   methods: {
+    /**
+     * whether a section or group starts open, cached in cache by its first variable
+     * a section and its first group share a first variable, so each kind has its own cache
+     * variables may be toggled by variables outside the block, including global variables in a resource scope
+     */
+    startsOpen(cache, defs = []) {
+      const key = toRaw(defs[0]);
+
+      if (!key) {
+        return false;
+      }
+      if (!cache.has(key)) {
+        const byName = (all, v) => ({ ...all, [v.name]: v.value });
+        const values = (this.value || []).reduce(byName, (this.globalVariables || []).reduce(byName, {}));
+        const definitions = [...this.variableDefinitions, ...(this.uitemplate?.spec?.variables || [])];
+
+        cache.set(key, needsInputIn(defs, values, definitions));
+      }
+
+      return cache.get(key);
+    },
+
     runsFor(defs = []) {
       return defs.reduce((runs, def) => {
         const toggles = toggledByNames(def);
@@ -305,6 +376,28 @@ export default {
       return toggles.every((name) => !!(this.value || []).find((v) => v.name === name)?.value);
     },
 
+    // a variable whose toggles are off is not rendered, so it cannot need input
+    isRendered(def) {
+      const toggles = toggledByNames(def);
+
+      return !toggles.length || this.isToggledOn(toggles);
+    },
+
+    errorsFor(def) {
+      return variableErrors(this.t, def, this.valueFor(def), { isResourceOverride: !!this.resourceOverride });
+    },
+
+    namesNeedingAttention() {
+      return this.variableDefinitions.filter((def) => {
+        if (!this.isRendered(def)) {
+          return false;
+        }
+        const missing = def.required && !this.resourceOverride && !isDefined(this.valueFor(def));
+
+        return missing || !!this.errorsFor(def).length;
+      }).map((def) => def.name);
+    },
+
     toggleTitle(toggles = []) {
       return toggles.map((name) => {
         const def = this.variableDefinitions.find((d) => d.name === name);
@@ -320,7 +413,7 @@ export default {
       }
       if (this.sectionWrapper.primary) {
         return {
-          type: 'primary', mode: 'with-header', expandable: true, title: section.title
+          type: 'primary', mode: 'with-header', expandable: true, expanded: section.expanded, title: section.title
         };
       }
 
@@ -375,21 +468,25 @@ export default {
       const out = [...this.ownedVariables].reduce((acc, existingVar) => {
         const neuDef = (neu || []).find((n) => n.name === existingVar.name);
 
-        if (this.resourceOverride && neuDef.schema?.openAPIV3Schema?.type !== 'boolean') {
-          return acc;
-        }
-
         // do not include variables not defined in the new cluster class
         if (!neuDef) {
           return acc;
         }
-        const oldDefault = (old || []).find((d) => d.name === existingVar.name)?.schema?.openAPIV3Schema?.default;
 
-        // if a variable is set to the previous definition's default, clear it out
-        if (oldDefault !== undefined && existingVar.value === oldDefault) {
+        // an override without a value falls back to the global value, so it gets no default
+        if (this.resourceOverride && neuDef.schema?.openAPIV3Schema?.type !== 'boolean') {
+          acc.push(existingVar);
+
+          return acc;
+        }
+        const oldDefault = (old || []).find((d) => d.name === existingVar.name)?.schema?.openAPIV3Schema?.default;
+        let newDefault = neuDef.schema?.openAPIV3Schema?.default;
+
+        // a value left at the previous definition's default follows the new default
+        // without a new default the value is kept, so a saved value is not lost
+        if (oldDefault !== undefined && newDefault !== undefined && existingVar.value === oldDefault) {
           delete existingVar.value;
         }
-        let newDefault = neuDef.schema?.openAPIV3Schema?.default;
 
         // leaving boolean values undefined causes confusing form validation behaviour if the boolean is marked as required
         // if the default value isn't set for a boolean, assume the default is false
@@ -397,8 +494,8 @@ export default {
           newDefault = false;
         }
 
-        // if the value hasn't been touched by the user set it to the new cc default
-        if (newDefault !== undefined && !existingVar.value) {
+        // false, 0 and '' are values; only a missing value gets the default
+        if (newDefault !== undefined && existingVar.value === undefined) {
           existingVar.value = newDefault;
         }
         acc.push(existingVar);
@@ -451,7 +548,7 @@ export default {
         :is="group.title ? 'RcSection' : 'RcContentGroup'"
         v-for="group in layoutSection.groups"
         :key="group.name"
-        v-bind="group.title ? { type: 'secondary', mode: 'with-header', expandable: true, title: group.title } : {}"
+        v-bind="group.title ? { type: 'secondary', mode: 'with-header', expandable: true, expanded: group.expanded, title: group.title } : {}"
       >
         <template
           v-for="run in group.runs"

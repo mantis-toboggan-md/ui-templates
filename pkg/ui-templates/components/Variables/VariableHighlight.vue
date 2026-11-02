@@ -21,6 +21,18 @@ export default {
     inline: {
       type:    Boolean,
       default: false
+    },
+
+    // banner: only a warning or error banner; text: only plain help text; any: whichever applies
+    only: {
+      type:    String,
+      default: 'any'
+    },
+
+    // body text size instead of the smaller help text size
+    fullSize: {
+      type:    Boolean,
+      default: false
     }
   },
 
@@ -53,7 +65,7 @@ export default {
 
 <template>
   <Banner
-    v-if="hasHelp && bannerColor"
+    v-if="hasHelp && bannerColor && only !== 'text'"
     :color="bannerColor"
     class="m-0"
   >
@@ -70,9 +82,9 @@ export default {
     </span>
   </Banner>
   <span
-    v-else-if="hasHelp"
+    v-else-if="hasHelp && !bannerColor && only !== 'banner'"
     class="text-deemphasized"
-    :class="{'checkbox-help': inline}"
+    :class="{ 'help-text': !fullSize }"
   >
     {{ description }}
     <template v-if="link">
@@ -87,8 +99,8 @@ export default {
 </template>
 
 <style lang="scss" scoped>
-// matches the Checkbox description text
-.checkbox-help {
+// one step below the 14px body text; matches the Checkbox description text
+.help-text {
   font-size: 12px;
 }
 </style>

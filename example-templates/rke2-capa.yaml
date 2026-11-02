@@ -3,7 +3,11 @@ kind: Template
 metadata:
   name: rke2-capa
   namespace: default
+  annotations:
+    field.cattle.io/description: RKE2 on AWS through Cluster API Provider AWS. Creates the AWSCluster, one AWSMachineTemplate per machine pool and the cluster. Needs Rancher Turtles with the AWS provider.
 spec:
+  series: rke2-capa
+  version: 1.0.0
   patches:
     # cluster: basics
     - path: 'metadata.name'
@@ -939,9 +943,8 @@ spec:
           description: Adds an Amazon-provided IPv6 CIDR block to the VPC that CAPA creates. An existing VPC and its subnets must already have IPv6 CIDR blocks.
           type: boolean
           default: false
-    # required keeps the switch visible with "Hide optional fields", next to the required VPC and subnets it shows
     - name: useExistingVpc
-      required: true
+      required: false
       metadata:
         annotations:
           toboggan.md/section: CAPI Cluster Configuration
@@ -1042,89 +1045,114 @@ spec:
         annotations:
           toboggan.md/section: Network Security
           toboggan.md/label: Additional Control Plane Ingress Rules
+          toboggan.md/item-order: description, protocol, fromPort, toPort, cidrBlocks, ipv6CidrBlocks, sourceSecurityGroupRoles, sourceSecurityGroupIds, natGatewaysIPsSource
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.description}}'
           toboggan.md/docs: https://ranchermanager.docs.rancher.com/how-to-guides/advanced-user-guides/capi-infrastructure-providers#_capa
       schema:
         openAPIV3Schema:
-          description: Rules added to the control plane security group, in addition to CAPA's rules. The source of a rule is CIDR blocks, security groups or NAT gateway IPs. Not applied when the control plane security group is overridden.
+          description: Rules added to the control plane security group, in addition to CAPA's rules. Not applied when the control plane security group is overridden.
           type: array
-          items:
+          items: &ingressRule
             type: object
             required:
               - protocol
             properties:
               description:
                 type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Description
               protocol:
                 type: string
+                description: -1 is every protocol, 4 is IP in IP, 58 is ICMPv6 and 50 is ESP.
+                default: tcp
+                enum:
+                  - tcp
+                  - udp
+                  - icmp
+                  - '58'
+                  - '4'
+                  - '50'
+                  - '-1'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Protocol
               fromPort:
                 type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: From Port
               toPort:
                 type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: To Port
               cidrBlocks:
                 type: array
+                description: IPv4 ranges allowed to connect. CIDR blocks cannot be combined with source security groups.
                 items:
                   type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: CIDR Blocks
               ipv6CidrBlocks:
                 type: array
                 items:
                   type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: IPv6 CIDR Blocks
               sourceSecurityGroupIds:
                 type: array
+                description: Existing security groups allowed to connect. Requires an existing VPC.
                 items:
                   type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Source Security Groups
+                    toboggan.md/component: TemplateCapaSecurityGroups
               sourceSecurityGroupRoles:
                 type: array
+                description: Security groups that CAPA manages, by role, allowed to connect. Roles are controlplane, node, apiserver-lb, lb and bastion.
                 items:
                   type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Source Security Group Roles
               natGatewaysIPsSource:
                 type: boolean
+                description: Allow connections from the public IPs of the cluster's NAT gateways.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Use NAT gateway IPs as the source
     - name: additionalNodeIngressRules
       required: false
       metadata:
         annotations:
           toboggan.md/section: Network Security
           toboggan.md/label: Additional Node Ingress Rules
+          toboggan.md/item-order: description, protocol, fromPort, toPort, cidrBlocks, ipv6CidrBlocks, sourceSecurityGroupRoles, sourceSecurityGroupIds, natGatewaysIPsSource
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.description}}'
       schema:
         openAPIV3Schema:
           description: Rules added to the node security group, in addition to CAPA's rules. The RKE2 supervisor (TCP 9345) and etcd (TCP 2379-2380) rules are always added. Not applied when the node security group is overridden.
           type: array
-          items:
-            type: object
-            required:
-              - protocol
-            properties:
-              description:
-                type: string
-              protocol:
-                type: string
-              fromPort:
-                type: integer
-              toPort:
-                type: integer
-              cidrBlocks:
-                type: array
-                items:
-                  type: string
-              ipv6CidrBlocks:
-                type: array
-                items:
-                  type: string
-              sourceSecurityGroupIds:
-                type: array
-                items:
-                  type: string
-              sourceSecurityGroupRoles:
-                type: array
-                items:
-                  type: string
-              natGatewaysIPsSource:
-                type: boolean
+          items: *ingressRule
     - name: additionalCniIngressRules
       required: false
       metadata:
         annotations:
           toboggan.md/section: Network Security
           toboggan.md/label: Additional CNI Ingress Rules
+          toboggan.md/item-order: description, protocol, fromPort, toPort
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.description}}'
       schema:
         openAPIV3Schema:
           description: Rules added to both the node and control plane security groups, with those groups as the source. The rules the selected container network needs are always added.
@@ -1136,12 +1164,37 @@ spec:
             properties:
               description:
                 type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Description
               protocol:
                 type: string
+                default: udp
+                enum:
+                  - tcp
+                  - udp
+                  - icmp
+                  - '58'
+                  - '4'
+                  - '50'
+                  - '-1'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Protocol
               fromPort:
                 type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: From Port
               toPort:
                 type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: To Port
 
     # Machine Configuration: defaults for every pool's AWSMachineTemplate
     - name: instanceType
@@ -1250,9 +1303,12 @@ spec:
           toboggan.md/section: Machine Configuration
           toboggan.md/group: Volumes
           toboggan.md/label: Additional Volumes
+          toboggan.md/item-order: deviceName, size, type
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.deviceName}}'
       schema:
         openAPIV3Schema:
-          description: EBS volumes attached to every machine in addition to the root disk. Each needs a device name, for example /dev/sdb, and a size in GiB.
+          description: EBS volumes attached to every machine in addition to the root disk.
           type: array
           items:
             type: object
@@ -1262,10 +1318,30 @@ spec:
             properties:
               deviceName:
                 type: string
+                description: For example /dev/sdb.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Device Name
               size:
                 type: integer
+                minimum: 1
+                metadata:
+                  annotations:
+                    toboggan.md/label: Size (GiB)
               type:
                 type: string
+                default: gp3
+                enum:
+                  - gp3
+                  - gp2
+                  - io2
+                  - io1
+                  - st1
+                  - sc1
+                  - standard
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Type
     - name: encryptRootVolume
       required: false
       metadata:

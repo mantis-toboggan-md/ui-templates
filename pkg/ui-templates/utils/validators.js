@@ -1,4 +1,6 @@
 import isEmpty from 'lodash/isEmpty';
+import isEqual from 'lodash/isEqual';
+import { fieldLabel, isObjectListSchema, itemFieldDefinitions, itemOrder } from './object-list';
 import { isIpv4 } from '@shell/utils/string';
 import { isValidCIDR, isValidMac } from '@shell/utils/validators/cidr';
 import formRulesGenerator from '@shell/utils/validators/formRules/index';
@@ -164,6 +166,54 @@ const stringFormatValidators = function(
 };
 
 export const isDefined = (val) => val || val === false || !isEmpty(val);
+
+// an empty default is no default: a required variable with default '' still needs input
+export const isEmptyValue = (val) => val === undefined || val === null || val === '' || (Array.isArray(val) && !val.length);
+
+// a value equal to a non-empty schema default is not validated
+export const isDefaultValue = (schema = {}, value) => !isEmptyValue(schema.default) && isEqual(schema.default, value);
+
+/**
+ * validation rules for a template variable, as passed to an input's rules prop
+ * an override input falls back to the global value, so it is never required
+ */
+export const variableRules = (t, variable, { isResourceOverride = false, key } = {}) => {
+  const label = key || fieldLabel(variable);
+  const rules = openAPIV3SchemaValidators(t, { key: label }, variable?.schema?.openAPIV3Schema || {});
+
+  if (variable?.required && !isResourceOverride) {
+    rules.push((val) => !isDefined(val) ? t('validation.required', { key: label }) : undefined);
+  }
+
+  return rules;
+};
+
+/**
+ * error messages for a template variable's value, including the fields of every array item
+ * a value equal to a non-empty schema default is not validated
+ */
+export const variableErrors = (t, variable, value, { isResourceOverride = false, key } = {}) => {
+  const schema = variable?.schema?.openAPIV3Schema || {};
+
+  if (isDefaultValue(schema, value)) {
+    return [];
+  }
+
+  const label = key || fieldLabel(variable);
+  const errors = variableRules(t, variable, { isResourceOverride, key: label }).map((rule) => rule(value)).filter((e) => !!e);
+
+  if (isObjectListSchema(schema) && Array.isArray(value)) {
+    const fields = itemFieldDefinitions(schema.items, itemOrder(variable));
+
+    value.forEach((item, i) => {
+      fields.forEach((field) => {
+        errors.push(...variableErrors(t, field, item?.[field.name], { key: `${ label } ${ i + 1 }: ${ fieldLabel(field) }` }));
+      });
+    });
+  }
+
+  return errors;
+};
 
 // export const versionValidator = function(
 //   t,

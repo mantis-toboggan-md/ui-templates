@@ -42,9 +42,15 @@ watch([credentialId, region], async([cloudCredentialId, regionName]) => {
     const client = await store.dispatch('aws/ec2', { region: regionName, cloudCredentialId });
     const ami = await latestUbuntuAmi(store, client);
 
-    if (current === request && ami && (!props.value || props.value === previousAutoAmi)) {
+    // recorded even when the value is kept, so a remounted input still recognises the looked-up ami
+    if (current === request && ami) {
+      const followsLookup = !props.value || props.value === previousAutoAmi;
+
       autoAmi.value = ami;
-      emit('update:value', ami);
+
+      if (followsLookup) {
+        emit('update:value', ami);
+      }
     }
   } catch (e) {
     if (current === request) {
@@ -64,13 +70,19 @@ watch([credentialId, region], async([cloudCredentialId, regionName]) => {
       :value="value"
       :label="label || t('capa.machineConfig.instanceConfiguration.advanced.machineImage.label')"
       :placeholder="placeholder"
-      :sub-label="isAutoAmi ? t('capa.templateFormatters.ami.latestUbuntu', { region }) : ''"
       :mode="mode"
       :required="required"
       :rules="rules"
       :disabled="loading"
       @update:value="(e: string) => emit('update:value', e)"
     />
+    <!-- LabeledInput's sub-label is absolutely positioned and would cover the help text that follows the input -->
+    <p
+      v-if="isAutoAmi"
+      class="text-deemphasized text-small m-0"
+    >
+      {{ t('capa.templateFormatters.ami.latestUbuntu', { region }) }}
+    </p>
     <Banner
       v-if="error"
       color="error"

@@ -6,16 +6,27 @@ import LabeledSelect from '@shell/components/form/LabeledSelect';
 import YamlEditor from '@shell/components/YamlEditor';
 import AsyncButton from '@shell/components/AsyncButton';
 import CreateEditView from '@shell/mixins/create-edit-view';
-import ToggleSwitch from '@components/Form/ToggleSwitch/ToggleSwitch.vue';
 import { RcButton } from '@components/RcButton';
 import { RcSection, RcSectionActions } from '@components/RcSection';
 import RcCounterBadge from '@components/Pill/RcCounterBadge';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 
+import { Banner } from '@components/Banner';
+import jsyaml from 'js-yaml';
 import Variables from './Variables/index.vue';
 import UITemplateSubResource from './UITemplateSubResource.vue';
-import { generateManifest } from '../utils/generate-manifest';
-import { MANAGEMENT } from '@shell/config/types';
+import { dumpObjects, generateObjects } from '../utils/generate-manifest';
+import { saveObjects } from '../utils/save-objects';
+import {
+  defaultValuesRef, defaultVersion, parseValuesConfigMap, seriesOf, sortVersions, valuesConfigMap, versionLabel
+} from '../utils/template-series';
+import { markRaw, toRaw } from 'vue';
+import { needsInputIn } from '../utils/template-variables';
+import { ANNOTATIONS } from '../labels-annotations.js';
+import { CONFIG_MAP } from '@shell/config/types';
+import { DESCRIPTION } from '@shell/config/labels-annotations';
+
+const TEMPLATE_TYPE = 'toboggan.md.template';
 
 export default {
   name: 'UITemplate',
@@ -30,11 +41,11 @@ export default {
     LabeledSelect,
     YamlEditor,
     AsyncButton,
-    ToggleSwitch,
     RcButton,
     RcSection,
     RcSectionActions,
     RcCounterBadge,
+    Banner,
     UITemplateSubResource
   },
 
@@ -51,13 +62,23 @@ export default {
         return {};
       }
     },
+
+    // a resource created from a template; its configmap repopulates the form
+    editResource: {
+      type:    Object,
+      default: null
+    },
   },
 
   async fetch() {
     // if we got to this page, assume user can load templates
     const inStore = this.$store.getters['currentStore'](this.resource);
 
-    this.templates = await this.$store.dispatch(`${ inStore }/findAll`, { type: 'toboggan.md.template' });
+    this.templates = await this.$store.dispatch(`${ inStore }/findAll`, { type: TEMPLATE_TYPE });
+
+    if (this.editResource) {
+      await this.loadEditValues(inStore);
+    }
   },
 
   data() {
@@ -71,14 +92,48 @@ export default {
       resourceValid:        {},
       manifest:             '',
       hideOptional:         false,
+      // whether each resource instance starts open, decided when it is first shown so it does not close while filled in
+      // not reactive: it is written during render
+      instanceOpen:         markRaw(new WeakMap()),
+      // the same for each resource's top-level section, keyed by the resource definition
+      resourceOpen:         markRaw(new WeakMap()),
+      // values read from the configmap, applied when the template they were saved with is selected
+      pendingValues:        null,
+      // namespace and name of the configmap holding the form values
+      valuesRef:            null,
+      editValuesRef:        null,
     };
   },
 
   watch: {
-    selectedTemplate() {
+    selectedTemplate(neu, old) {
+      this.manifest = '';
+
+      if (this.pendingValues) {
+        this.configuredVariables = this.pendingValues.variables;
+        this.requestedResources = this.pendingValues.resources;
+        this.pendingValues = null;
+
+        return;
+      }
+
+      // editing keeps the saved values when another version is selected
+      if (this.isEdit && old) {
+        const names = (neu?.spec?.resources || []).map((r) => r.name);
+
+        this.requestedResources = Object.keys(this.requestedResources).reduce((all, name) => {
+          if (names.includes(name)) {
+            all[name] = this.requestedResources[name];
+          }
+
+          return all;
+        }, {});
+
+        return;
+      }
+
       this.configuredVariables = [];
       this.requestedResources = {};
-      this.manifest = '';
       this.initializeResourceRequests();
     }
   },
@@ -88,8 +143,64 @@ export default {
       return this.liveModel.listLocation;
     },
 
+    // the series of the selected template stays listed when its templates do not create this list's type
     availableTemplates() {
-      return this.templates.filter((t) => t.targetTypes.includes(this.resourceType));
+      const selectedSeries = this.selectedTemplate ? seriesOf(this.selectedTemplate) : null;
+
+      return this.templates.filter((t) => t.targetTypes.includes(this.resourceType) || seriesOf(t) === selectedSeries);
+    },
+
+    seriesOptions() {
+      const series = [...new Set(this.availableTemplates.map((t) => seriesOf(t)))];
+
+      return series.sort().map((s) => ({ label: s, value: s }));
+    },
+
+    // choosing a series selects its default version
+    selectedSeries: {
+      get() {
+        return this.selectedTemplate ? seriesOf(this.selectedTemplate) : null;
+      },
+      set(series) {
+        this.selectedTemplate = defaultVersion(this.availableTemplates.filter((t) => seriesOf(t) === series));
+      }
+    },
+
+    versionOptions() {
+      const versions = sortVersions(this.availableTemplates.filter((t) => seriesOf(t) === this.selectedSeries));
+      const defaultId = defaultVersion(versions)?.id;
+
+      return versions.map((t) => {
+        const version = versionLabel(t);
+        const duplicate = versions.filter((v) => versionLabel(v) === version).length > 1;
+        const label = duplicate ? `${ version } (${ t.id })` : version;
+
+        return { label: t.id === defaultId ? this.t('uitemplate.template.defaultVersion', { version: label }) : label, value: t.id };
+      });
+    },
+
+    selectedTemplateId: {
+      get() {
+        return this.selectedTemplate?.id || null;
+      },
+      set(id) {
+        this.selectedTemplate = this.templates.find((t) => t.id === id) || null;
+      }
+    },
+
+    templateDescription() {
+      return this.selectedTemplate?.metadata?.annotations?.[DESCRIPTION] || '';
+    },
+
+    valuesRefLabel() {
+      return this.valuesRef ? `${ this.valuesRef.namespace }/${ this.valuesRef.name }` : '';
+    },
+
+    fieldVisibilityOptions() {
+      return [
+        { labelKey: 'uitemplate.template.showAll', value: false },
+        { labelKey: 'uitemplate.template.hideOptional', value: true },
+      ];
     },
 
     addableResources() {
@@ -107,8 +218,58 @@ export default {
   },
 
   methods: {
+    async loadEditValues(inStore) {
+      const annotations = this.editResource.metadata?.annotations || {};
+      const valuesId = annotations[ANNOTATIONS.TEMPLATE_VALUES] || '';
+
+      try {
+        const configMap = await this.$store.dispatch(`${ inStore }/find`, {
+          type: CONFIG_MAP, id: valuesId, opt: { force: true }
+        });
+        const values = parseValuesConfigMap(configMap);
+        const templateId = annotations[ANNOTATIONS.TEMPLATE] || values.templateId;
+        const template = this.templates.find((t) => t.id === templateId);
+
+        if (!template) {
+          throw new Error(this.t('uitemplate.edit.templateNotFound', { template: templateId }));
+        }
+
+        const [namespace, name] = valuesId.split('/');
+
+        this.editValuesRef = { namespace, name };
+        this.pendingValues = values;
+        this.selectedTemplate = template;
+      } catch (e) {
+        this.errors = [e];
+      }
+    },
+
+    // every resource records its template and the configmap of form values
     generate() {
-      this.manifest = generateManifest(this.$store, this.selectedTemplate, this.configuredVariables, this.requestedResources);
+      const entries = generateObjects(this.$store, this.selectedTemplate, this.configuredVariables, this.requestedResources);
+
+      if (!entries) {
+        this.manifest = '';
+
+        return;
+      }
+
+      const ref = this.editValuesRef || defaultValuesRef(entries, this.selectedTemplate, this.resourceType);
+
+      entries.forEach(({ object }) => {
+        if (!object) {
+          return;
+        }
+        object.metadata = object.metadata || {};
+        object.metadata.annotations = {
+          ...(object.metadata.annotations || {}),
+          [ANNOTATIONS.TEMPLATE]:        this.selectedTemplate.id,
+          [ANNOTATIONS.TEMPLATE_VALUES]: `${ ref.namespace }/${ ref.name }`,
+        };
+      });
+
+      this.valuesRef = ref;
+      this.manifest = dumpObjects(this.$store, entries.map((e) => e.object));
     },
 
     initializeResourceRequests() {
@@ -127,7 +288,37 @@ export default {
         this.requestedResources[name] = [];
       }
 
-      this.requestedResources[name].push({ overrides: [], variables: [] });
+      const instance = { overrides: [], variables: [] };
+
+      this.instanceOpen.set(instance, true);
+      this.requestedResources[name].push(instance);
+    },
+
+    // resourceDefaults values count as defaults
+    // a resource variable may be toggled by a global variable, so global values and definitions are included
+    instanceExpanded(resource, instance) {
+      const key = toRaw(instance);
+
+      if (!this.instanceOpen.has(key)) {
+        const byName = (all, v) => ({ ...all, [v.name]: v.value });
+        const values = (instance.variables || []).reduce(byName, this.configuredVariables.reduce(byName, {}));
+        const definitions = [...(resource.variables || []), ...(this.selectedTemplate?.spec?.variables || [])];
+
+        this.instanceOpen.set(key, needsInputIn(resource.variables, values, definitions));
+      }
+
+      return this.instanceOpen.get(key);
+    },
+
+    // open when one of its instances starts open
+    resourceExpanded(resource) {
+      const key = toRaw(resource);
+
+      if (!this.resourceOpen.has(key)) {
+        this.resourceOpen.set(key, (this.requestedResources[resource.name] || []).some((r) => this.instanceExpanded(resource, r)));
+      }
+
+      return this.resourceOpen.get(key);
     },
 
     removeInstanceOfResource(name, idx) {
@@ -170,13 +361,22 @@ export default {
       try {
         await this.applyHooks(BEFORE_SAVE_HOOKS, this.value);
 
-        let currentCluster = this.$store.getters['currentCluster'];
+        const inStore = this.$store.getters['currentStore'](this.resource);
 
-        if (!currentCluster) {
-          currentCluster = await this.$store.dispatch('management/find', { type: MANAGEMENT.CLUSTER, id: 'local' });
+        await saveObjects(this.$store, inStore, jsyaml.loadAll(this.manifest).filter((o) => !!o), { update: this.isEdit });
+
+        // saved separately: without the configmap the resources still exist, only editing with the template is lost
+        try {
+          const configMap = valuesConfigMap(this.valuesRef, this.selectedTemplate.id, this.configuredVariables, this.requestedResources);
+
+          await saveObjects(this.$store, inStore, [configMap], { update: this.isEdit });
+        } catch (e) {
+          this.$store.dispatch('growl/warning', {
+            title:   this.t('uitemplate.values.notSaved', { configMap: this.valuesRefLabel }),
+            message: e?.message || e,
+            timeout: 0
+          }, { root: true });
         }
-
-        await currentCluster.doAction('apply', { yaml: this.manifest });
 
         // eslint-disable-next-line n/no-callback-literal
         cb(true);
@@ -189,14 +389,19 @@ export default {
       }
     },
 
-    createNewTemplate() {
+    // the new template or version uses the current form values as its defaults
+    saveAsNew(asVersion) {
       this.$store.dispatch('management/promptModal', {
         component:      'CreateTemplateDialog',
         componentProps: {
           uitemplate:            this.selectedTemplate,
           variableConfiguration: this.configuredVariables,
           resourceConfiguration: this.requestedResources,
-          doneLocation:          this.doneLocationOverride
+          doneLocation:          this.doneLocationOverride,
+          asVersion,
+          onSaved:               asVersion ? (saved) => {
+            this.selectedTemplate = this.templates.find((t) => t.id === saved.id) || saved;
+          } : null
         }
       });
     },
@@ -217,12 +422,19 @@ export default {
     component-testid="uitemplate"
     @error="e=>errors=e"
   >
-    <YamlEditor
-      v-if="manifest"
-      ref="yaml-editor"
-      class="yaml-editor"
-      :value="manifest"
-    />
+    <template v-if="manifest">
+      <Banner
+        v-if="valuesRef"
+        color="info"
+        class="m-0 mmb-4"
+        :label="t('uitemplate.values.reviewNote', { configMap: valuesRefLabel })"
+      />
+      <YamlEditor
+        ref="yaml-editor"
+        class="yaml-editor"
+        :value="manifest"
+      />
+    </template>
 
     <template v-else>
       <RcSection
@@ -231,20 +443,47 @@ export default {
         :expandable="false"
         :title="t('uitemplate.template.title')"
       >
-        <div class="input-row">
-          <LabeledSelect
-            v-model:value="selectedTemplate"
-            option-label="id"
-            :options="availableTemplates"
-            :label="t('uitemplate.template.label')"
-            class="half"
-          />
+        <div>
+          <div class="input-row">
+            <LabeledSelect
+              v-model:value="selectedSeries"
+              :options="seriesOptions"
+              :label="t('uitemplate.template.label')"
+              :disabled="isEdit"
+              class="half"
+            />
+            <LabeledSelect
+              v-if="selectedTemplate"
+              v-model:value="selectedTemplateId"
+              :options="versionOptions"
+              :label="t('uitemplate.template.version')"
+              class="half"
+            />
+          </div>
+          <p
+            v-if="templateDescription"
+            class="text-deemphasized mmt-2"
+          >
+            {{ templateDescription }}
+          </p>
         </div>
-        <ToggleSwitch
+        <div
           v-if="selectedTemplate"
-          v-model:value="hideOptional"
-          :on-label="t('uitemplate.template.hideOptional')"
-        />
+          class="field-visibility"
+          role="group"
+          :aria-label="t('uitemplate.template.fieldVisibility')"
+        >
+          <RcButton
+            v-for="opt in fieldVisibilityOptions"
+            :key="opt.labelKey"
+            type="button"
+            :variant="hideOptional === opt.value ? 'primary' : 'secondary'"
+            :aria-pressed="hideOptional === opt.value"
+            @click="hideOptional = opt.value"
+          >
+            {{ t(opt.labelKey) }}
+          </RcButton>
+        </div>
       </RcSection>
 
       <template v-if="selectedTemplate">
@@ -267,6 +506,7 @@ export default {
           type="primary"
           mode="with-header"
           :expandable="true"
+          :expanded="resourceExpanded(resource)"
           :title="resourceTitle(resource)"
         >
           <template
@@ -284,6 +524,7 @@ export default {
             type="secondary"
             mode="with-header"
             :expandable="true"
+            :expanded="instanceExpanded(resource, r)"
             :title="resource.max !== 1 ? `${ resourceTitle(resource) } ${ i+1 }` : resourceTitle(resource)"
           >
             <template
@@ -341,7 +582,7 @@ export default {
               {{ t('uitemplate.footer.back') }}
             </RcButton>
             <AsyncButton
-              :action-label="t('uitemplate.footer.apply')"
+              :action-label="isEdit ? t('uitemplate.footer.save') : t('uitemplate.footer.apply')"
               @click="saveManifest"
             />
           </div>
@@ -354,9 +595,18 @@ export default {
               variant="secondary"
               size="large"
               :disabled="!selectedTemplate"
-              @click="createNewTemplate"
+              @click="saveAsNew(false)"
             >
               {{ t('uitemplate.footer.saveAsTemplate') }}
+            </RcButton>
+            <RcButton
+              type="button"
+              variant="secondary"
+              size="large"
+              :disabled="!selectedTemplate"
+              @click="saveAsNew(true)"
+            >
+              {{ t('uitemplate.footer.saveAsVersion') }}
             </RcButton>
             <RcButton
               type="button"
@@ -395,6 +645,24 @@ export default {
 .footer-actions {
   display: flex;
   gap: var(--gap);
+}
+
+// RcButton roots carry this component's scope id, so the scoped selectors reach them
+// adjacent buttons share one border and square their inner corners
+.field-visibility {
+  display: inline-flex;
+  align-self: flex-start;
+
+  & > .rc-button:not(:first-child) {
+    margin-left: -1px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  & > .rc-button:not(:last-child) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
 }
 
 // @rancher/shell 3.0.15-rc.4 has no global .input-row rule

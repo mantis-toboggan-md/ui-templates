@@ -1,13 +1,16 @@
 <!-- eslint-disable @typescript-eslint/no-empty-function -->
 <script>
-import isEqual from 'lodash/isEqual';
 import jsyaml from 'js-yaml';
 
 import YamlEditor from '@shell/components/YamlEditor';
 import { Banner } from '@components/Banner';
+import { RcSection } from '@components/RcSection';
+import { RcIcon } from '@components/RcIcon';
 import { mapGetters } from 'vuex';
-import { isDefined, openAPIV3SchemaValidators } from '../../utils/validators';
-import { componentForType, isToggle, makeYamlPlaceholders, VARIABLE_INPUT_NAMES } from '../../utils/template-variables';
+import { isDefaultValue, isEmptyValue, variableErrors, variableRules } from '../../utils/validators';
+import {
+  componentForType, isToggle, makeYamlPlaceholders, needsInput, VARIABLE_INPUT_NAMES
+} from '../../utils/template-variables';
 import { ANNOTATIONS } from '../../labels-annotations.js';
 import VariableHighlight from './VariableHighlight.vue';
 import { _CREATE } from '@shell/config/query-params';
@@ -18,7 +21,7 @@ export default {
   emits: ['validation-passed', 'update:value', 'error'],
 
   components: {
-    YamlEditor, VariableHighlight, Banner
+    YamlEditor, VariableHighlight, Banner, RcSection, RcIcon
   },
 
   props: {
@@ -62,6 +65,12 @@ export default {
     clusterNamespace: {
       type:    String,
       default: ''
+    },
+
+    // in a two-column grid a single input fills its cell; wider inputs span both columns
+    compact: {
+      type:    Boolean,
+      default: false
     },
 
     mode: {
@@ -121,7 +130,11 @@ export default {
 
   data() {
     return {
-      noneOption: 'None', annotationError: '', yamlPlaceholder: ''
+      noneOption:      'None',
+      annotationError: '',
+      yamlPlaceholder: '',
+      // a list section starts open when it needs input; decided once so it does not close while it is filled in
+      listOpen:        !this.isResourceOverride && needsInput(this.variable) && isEmptyValue(this.value),
     };
   },
 
@@ -155,42 +168,21 @@ export default {
       if (this.isDefaultValue) {
         return [];
       }
-      const t = this.t;
-      const out = openAPIV3SchemaValidators(t, { key: this.variable.name }, this.schema);
 
-      const required = this.variable?.required;
-
-      if (required && !this.isResourceOverride) {
-        out.push((val) => !isDefined(val) ? t('validation.required', { key: this.variable.name }) : undefined);
-      }
-
-      return out;
+      return variableRules(this.t, this.variable, { isResourceOverride: this.isResourceOverride });
     },
 
     isDefaultValue() {
-      const defaulVal = this.schema.default;
-
-      if (defaulVal !== undefined) {
-        return isEqual(defaulVal, this.value);
-      }
-
-      return false;
+      return isDefaultValue(this.schema, this.value);
     },
 
     isValid() {
       return !this.validationErrors.length;
     },
 
+    // includes the fields of every item of an object list
     validationErrors() {
-      return this.validationRules.reduce((errs, rule) => {
-        const message = rule(this.value);
-
-        if (message) {
-          errs.push(message);
-        }
-
-        return errs;
-      }, []);
+      return variableErrors(this.t, this.variable, this.value, { isResourceOverride: this.isResourceOverride });
     },
 
     /**
@@ -225,18 +217,46 @@ export default {
       return this.componentForType?.name === VARIABLE_INPUT_NAMES.BOOL;
     },
 
+    isObjectList() {
+      return this.componentForType?.name === VARIABLE_INPUT_NAMES.OBJECT_LIST;
+    },
+
     // single inputs take half the row; lists, yaml and multi-input components take all of it
     isFullWidth() {
-      return this.isListComponent || this.isYamlComponent || this.isSearchComponent || !!this.isWiderCustomComponent;
+      return this.isListComponent || this.isObjectList || this.isYamlComponent || this.isSearchComponent || !!this.isWiderCustomComponent;
     },
 
     hasHelp() {
       return !!this.schema?.description || !!this.variable?.metadata?.annotations?.[ANNOTATIONS.DOCS];
     },
 
-    // the help banner needs more room above the input than a line of help text
     helpIsBanner() {
       return ['warning', 'error'].includes(this.variable?.metadata?.annotations?.[ANNOTATIONS.HIGHLIGHT]);
+    },
+
+    // lists and object lists are shown in a section titled with the variable label
+    isListSection() {
+      return this.isListComponent || this.isObjectList;
+    },
+
+    // a native element renders only the default slot, so the section's named slots are ignored on the div
+    // the title prop is the table of contents entry; the title slot adds the required marker
+    inputWrapper() {
+      if (this.isListSection) {
+        return {
+          is:    'RcSection',
+          props: {
+            type: 'secondary', mode: 'with-header', expandable: true, expanded: this.listOpen, title: this.displayLabel
+          }
+        };
+      }
+
+      return { is: 'div', props: { class: 'input-row' } };
+    },
+
+    // checkboxes show help under their label; list sections show it above the list
+    helpBelow() {
+      return this.hasHelp && !this.helpIsBanner && !this.isCheckbox && !this.isListSection;
     },
 
     /**
@@ -265,11 +285,29 @@ export default {
         };
       }
 
+      // item fields are Variables too, so they need the same context
+      if (this.isObjectList) {
+        return {
+          value:                 this.value,
+          label:                 this.displayLabel,
+          required:              this.variable.required && !this.isResourceOverride,
+          mode:                  this.mode,
+          variable:              this.variable,
+          uitemplate:            this.uitemplate,
+          globalVariables:       this.globalVariables,
+          resourceConfiguration: this.resourceConfiguration,
+          clusterNamespace:      this.clusterNamespace,
+          registerBeforeHook:    this.registerBeforeHook,
+          registerAfterHook:     this.registerAfterHook,
+        };
+      }
+
       const out = {
         ...shared,
         onLabel:          this.isToggle ? this.displayLabel : undefined,
         status:           this.annotationError ? 'warning' : null,
-        title:            this.displayLabel,
+        // list components render no title of their own: the enclosing section carries it
+        title:            this.isListComponent ? '' : this.displayLabel,
         options:          this.variableOptions,
         type:             this.schema.type === 'number' || this.schema.type === 'integer' ? 'number' : 'text',
         asMap:            true,
@@ -411,55 +449,74 @@ export default {
   <div
     v-if="componentForType"
     v-show="toggled"
-    :class="componentForType.name"
+    :class="[componentForType.name, { 'compact-wide': compact && isFullWidth }]"
   >
-    <Banner
-      v-if="annotationError"
-      color="warning"
-      class="m-0 mmb-2"
-      :label="annotationError"
-    />
-    <VariableHighlight
-      v-if="!isCheckbox"
-      :variable-def="variable"
-    />
-    <div
-      v-if="isYamlComponent"
-      class="input-label"
-      :class="{'mmt-1': hasHelp && !helpIsBanner, 'mmt-2': hasHelp && helpIsBanner}"
-    >
-      {{ displayLabel }}
-      <span
-        v-if="variable.required"
-        class="text-error"
-      >*</span>
+    <!-- one element each above and below the input, so a compact object list can place them in their own grid rows -->
+    <!-- warning and error banners stay above the input, so they are read before the input is used -->
+    <div :class="{'mmb-2': hasHelp && helpIsBanner && !isCheckbox && !isYamlComponent}">
+      <Banner
+        v-if="annotationError"
+        color="warning"
+        class="m-0 mmb-2"
+        :label="annotationError"
+      />
+      <VariableHighlight
+        v-if="!isCheckbox"
+        :variable-def="variable"
+        only="banner"
+      />
+      <div
+        v-if="isYamlComponent"
+        class="input-label"
+        :class="{'mmt-2': hasHelp && helpIsBanner}"
+      >
+        {{ displayLabel }}
+        <span
+          v-if="variable.required"
+          class="text-error"
+        >*</span>
+      </div>
     </div>
-    <div
-      class="input-row"
-      :class="{'mmt-1': hasHelp && !helpIsBanner && !isCheckbox && !isYamlComponent, 'mmt-2': hasHelp && helpIsBanner && !isYamlComponent}"
+    <component
+      :is="inputWrapper.is"
+      v-bind="inputWrapper.props"
     >
+      <template
+        v-if="isListSection"
+        #title
+      >
+        {{ displayLabel }}<span
+          v-if="variable.required && !isResourceOverride"
+          class="text-error"
+        > *</span>
+      </template>
+      <!-- list fields are not registered with the section's validity, so the list's own errors set the icon -->
+      <template
+        v-if="isListSection"
+        #errors="{ invalid }"
+      >
+        <RcIcon
+          v-if="invalid || !isValid"
+          v-clean-tooltip="validationErrors.join(' ') || t('component.rcSection.invalidFields')"
+          type="error"
+          size="large"
+          status="error"
+        />
+      </template>
+      <VariableHighlight
+        v-if="isListSection && hasHelp && !helpIsBanner"
+        :variable-def="variable"
+        only="text"
+        :full-size="true"
+      />
       <component
         :is="componentForType.component"
         :id="componentForType.name"
-        :class="{half: !isFullWidth && !isCheckbox}"
+        :class="{half: !isFullWidth && !isCheckbox && !compact}"
         :aria-label="displayLabel"
         v-bind="componentProps"
         @update:value="setValue"
       >
-        <template
-          v-if="isListComponent"
-          #title
-        >
-          <div class="input-label">
-            <span>{{ displayLabel }}
-              <i
-                v-if="!isValid"
-                v-clean-tooltip="validationErrors.join(' ')"
-                class="icon icon-warning"
-              />
-            </span>
-          </div>
-        </template>
         <template
           v-if="isCheckbox && hasHelp"
           #extra
@@ -479,6 +536,13 @@ export default {
           />
         </template>
       </component>
+    </component>
+    <div :class="{'mmt-1': helpBelow}">
+      <VariableHighlight
+        v-if="helpBelow"
+        :variable-def="variable"
+        only="text"
+      />
     </div>
   </div>
 </template>
@@ -491,7 +555,6 @@ export default {
     color: var(--error);
   }
 }
-
 // @rancher/shell 3.0.15-rc.4 has no global .input-row rule
 .input-row {
   display: flex;

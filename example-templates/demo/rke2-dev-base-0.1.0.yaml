@@ -1,0 +1,573 @@
+# rke2-dev-base 0.1.0: the provider-neutral part of an RKE2 template, for Rancher UI engineers to copy.
+# creatable on its own: it creates an RKE2 custom cluster with no machine pools.
+# lines marked PROVIDER are where a provider template adds or replaces something.
+# see README.md in this folder for what rke2-capa.yaml and k3s-aws-complex.yaml changed at each marker.
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: rke2-dev-base-0-1-0
+  namespace: default
+  annotations:
+    field.cattle.io/description: >-
+      For Rancher UI developers, not for production. The provider-neutral part of an RKE2 template, meant to be
+      copied into a provider template. On its own it creates an RKE2 custom cluster with no machine pools: after
+      Create, add machines with the registration command on the cluster's Registration tab. Covers Basics,
+      Networking, agent environment variables and etcd snapshots. The YAML marks with PROVIDER comments where a
+      provider adds its credential, infrastructure resource and machine pools.
+spec:
+  series: rke2-dev-base
+  version: 0.1.0
+  patches:
+    # cluster: basics
+    - path: 'metadata.name'
+      target: cluster
+      template: '{{variables.name}}'
+    - path: 'metadata.annotations["field.cattle.io/description"]'
+      target: cluster
+      template: '{{#if variables.description}}{{{json variables.description}}}{{/if}}'
+    - path: 'spec.kubernetesVersion'
+      target: cluster
+      template: '{{variables.rke2Version}}'
+    # PROVIDER: credential. rke2-capa and k3s-aws-complex add here:
+    #   - path: spec.cloudCredentialSecretName, template: '{{variables.cloudCredential}}'
+    # PROVIDER: infrastructure. rke2-capa adds here:
+    #   - path: spec.rkeConfig.infrastructureRef.name, template: '{{variables.name}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cni'
+      target: cluster
+      template: '{{variables.cni}}'
+    - path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+      target: cluster
+      template: '{{{json variables.psaTemplate}}}'
+    - path: 'spec.enableNetworkPolicy'
+      target: cluster
+      template: '{{variables.enableNetworkPolicy}}'
+    # PROVIDER: k3s-aws-complex uses k3s names here (coredns, servicelb, traefik, local-storage, metrics-server)
+    - path: 'spec.rkeConfig.machineGlobalConfig.disable'
+      target: cluster
+      template: |-
+        {{#unless variables.coredns}}
+        - rke2-coredns
+        {{/unless}}
+        {{#unless variables.metricsServer}}
+        - rke2-metrics-server
+        {{/unless}}
+    - path: 'spec.rkeConfig.machineGlobalConfig.ingress-controller'
+      target: cluster
+      template: '{{variables.ingressController}}'
+
+    # cluster: networking
+    - path: 'spec.rkeConfig.networking.stackPreference'
+      target: cluster
+      template: '{{variables.stackPreference}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+      target: cluster
+      template: '{{{json variables.clusterCidr}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
+      target: cluster
+      template: '{{{json variables.serviceCidr}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+      target: cluster
+      template: '{{{json variables.nodePortRange}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
+      target: cluster
+      template: '{{{json variables.clusterDns}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
+      target: cluster
+      template: '{{{json variables.clusterDomain}}}'
+    # PROVIDER: rke2-capa removes this patch and its variable: CAPA machines are named by AWS, not by Rancher
+    - path: 'spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
+      target: cluster
+      template: '{{#if variables.truncateHostnames}}15{{/if}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
+      target: cluster
+      template: '{{#if variables.tlsSan}}{{{json variables.tlsSan}}}{{/if}}'
+    - path: 'spec.localClusterAuthEndpoint.enabled'
+      target: cluster
+      template: '{{variables.aceEnabled}}'
+    - path: 'spec.localClusterAuthEndpoint.fqdn'
+      target: cluster
+      template: '{{#if variables.aceEnabled}}{{{json variables.aceFqdn}}}{{/if}}'
+    - path: 'spec.localClusterAuthEndpoint.caCerts'
+      target: cluster
+      template: '{{#if variables.aceEnabled}}{{{json variables.aceCaCerts}}}{{/if}}'
+
+    # cluster: advanced
+    # each item holds only name and value, so it is written as it is
+    - path: 'spec.agentEnvVars'
+      target: cluster
+      template: '{{#if variables.agentEnvVars}}{{{json variables.agentEnvVars}}}{{/if}}'
+    - path: 'spec.rkeConfig.etcd.disableSnapshots'
+      target: cluster
+      template: '{{#if variables.etcdSnapshots}}false{{else}}true{{/if}}'
+    - path: 'spec.rkeConfig.etcd.snapshotScheduleCron'
+      target: cluster
+      template: '{{#if variables.etcdSnapshots}}{{{json variables.etcdSnapshotCron}}}{{/if}}'
+    - path: 'spec.rkeConfig.etcd.snapshotRetention'
+      target: cluster
+      template: '{{#if variables.etcdSnapshots}}{{variables.etcdSnapshotRetention}}{{/if}}'
+
+    # PROVIDER: infrastructure resource patches. rke2-capa adds the AWSCluster patches here (target: awsCluster).
+    # PROVIDER: machine pool patches. rke2-capa (AWSMachineTemplate) and k3s-aws-complex (Amazonec2Config) add:
+    #   - target: machinePool patches, the first naming each instance '{{variables.name}}-{{variables.poolName}}'
+    #   - then one iterate patch, after the name patch, appending each pool to the cluster:
+    #     iterate: machinePool, op: append, path: spec.rkeConfig.machinePools, target: cluster
+    #     with machineConfigRef.kind Amazonec2Config (node driver) or AWSMachineTemplate plus apiVersion (CAPA)
+  resources:
+    # PROVIDER: infrastructure resource. rke2-capa adds the awsCluster resource (AWSCluster) here.
+    # PROVIDER: machine pool resource. rke2-capa and k3s-aws-complex add a resource named machinePool here,
+    # with min: 1, its pool variables (poolName, quantity, roles) and per-pool overrides.
+    - name: cluster
+      k8s-type: provisioning.cattle.io.cluster
+      max: 1
+      min: 1
+      required: true
+      template: |-
+        type: provisioning.cattle.io.cluster
+        kind: Cluster
+        apiVersion: provisioning.cattle.io/v1
+        metadata:
+          namespace: fleet-default
+          name: REPLACE_ME
+          annotations: {}
+        spec:
+          rkeConfig:
+            chartValues: {}
+            upgradeStrategy:
+              controlPlaneConcurrency: '1'
+              controlPlaneDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+              workerConcurrency: '1'
+              workerDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+            dataDirectories:
+              systemAgent: ''
+              provisioning: ''
+              k8sDistro: ''
+            # PROVIDER: k3s-aws-complex replaces these with the k3s keys (disable-cloud-controller, secrets-encryption, ...)
+            machineGlobalConfig:
+              cni: calico
+              disable-kube-proxy: false
+              etcd-expose-metrics: false
+              ingress-controller: traefik
+            # PROVIDER: rke2-capa replaces this list with three entries:
+            #   cloud-provider-name: external for every machine,
+            #   disable-cloud-controller: 'true' for control plane and for etcd machines.
+            # the CAPA extension compares those entries exactly before it lets the cluster be edited.
+            machineSelectorConfig:
+              - config:
+                  protect-kernel-defaults: false
+            # PROVIDER: rke2-capa adds additionalManifest here: a HelmChart for the AWS cloud controller manager.
+            # PROVIDER: rke2-capa adds infrastructureRef here (kind AWSCluster, apiVersion, namespace, name).
+            etcd:
+              disableSnapshots: false
+              s3: null
+              snapshotRetention: 5
+              snapshotScheduleCron: 0 */5 * * *
+            networking: {}
+            registries:
+              configs: {}
+              mirrors: {}
+          kubernetesVersion: REPLACE_ME
+          defaultPodSecurityAdmissionConfigurationTemplateName: ''
+          localClusterAuthEndpoint:
+            enabled: false
+          # PROVIDER: rke2-capa and k3s-aws-complex add cloudCredentialSecretName: REPLACE_ME here.
+  # document order: a provider lists its infrastructure resource and machinePool before cluster,
+  # so the objects the cluster references exist first
+  resourceDefaults:
+    # PROVIDER: - name: awsCluster (rke2-capa)
+    # PROVIDER: - name: machinePool, with variables [{name: poolName, value: pool1}]
+    - name: cluster
+  variables:
+    # Cluster
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Cluster Name
+      schema:
+        openAPIV3Schema:
+          description: Lowercase letters, numbers and hyphens, at most 63 characters.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: description
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Cluster Description
+      schema:
+        openAPIV3Schema:
+          description: Shown in the cluster list under the cluster name.
+          type: string
+    # PROVIDER: credential. rke2-capa and k3s-aws-complex add cloudCredential (TemplateCloudCredentialAws) here;
+    # rke2-capa also adds identity (TemplateCapaIdentity). The AWS components read these by these exact names.
+
+    # Basics
+    # PROVIDER: k3s-aws-complex uses k3sVersion with TemplateK3sVersion instead
+    - name: rke2Version
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/component: TemplateCapaKubernetesVersion
+          toboggan.md/label: Kubernetes Version
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_kubernetes_version
+      schema:
+        openAPIV3Schema:
+          description: The RKE2 version installed on every machine. With the capa extension installed this lists the RKE2 versions this Rancher offers, newest first; without it, type a version.
+          type: string
+          example: v1.35.6+rke2r1
+    # PROVIDER: k3s-aws-complex has no cni variable: K3s ships flannel
+    - name: cni
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/label: Container Network
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_container_network_provider
+      schema:
+        openAPIV3Schema:
+          description: The CNI plugin. It cannot be changed after the cluster is created.
+          type: string
+          default: calico
+          enum:
+            - calico
+            - canal
+            - cilium
+            - flannel
+            - none
+            - multus,calico
+            - multus,canal
+            - multus,cilium
+    - name: psaTemplate
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Pod Security Admission Configuration Template
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_pod_security_admission_configuration_template
+      schema:
+        openAPIV3Schema:
+          description: The default pod security admission configuration for the cluster. None uses the configuration embedded in RKE2.
+          type: string
+          default: ''
+          enum:
+            - ''
+            - rancher-privileged
+            - rancher-restricted
+    - name: enableNetworkPolicy
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Project Network Isolation
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_project_network_isolation
+      schema:
+        openAPIV3Schema:
+          description: Block traffic between projects. Pods in one project cannot reach pods in another project.
+          type: boolean
+          default: false
+    - name: coredns
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: CoreDNS
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_coredns
+      schema:
+        openAPIV3Schema:
+          description: In-cluster DNS. Disable only if you deploy another DNS provider.
+          type: boolean
+          default: true
+    - name: metricsServer
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Metrics Server
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_metrics_server
+      schema:
+        openAPIV3Schema:
+          description: Resource metrics for kubectl top and the horizontal pod autoscaler.
+          type: boolean
+          default: true
+    # PROVIDER: k3s-aws-complex uses traefik, servicelb and localStorage checkboxes instead
+    - name: ingressController
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Ingress Controller
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_ingress
+      schema:
+        openAPIV3Schema:
+          description: The ingress controller installed in the cluster. none installs no ingress controller.
+          type: string
+          default: traefik
+          enum:
+            - traefik
+            - ingress-nginx
+            - none
+
+    # Networking
+    - name: stackPreference
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/label: Stack Preference
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_stack_preference
+      schema:
+        openAPIV3Schema:
+          description: The networking stack used by the cluster. ipv4 uses 127.0.0.1, dual uses localhost and ipv6 uses [::1].
+          type: string
+          default: dual
+          enum:
+            - ipv4
+            - ipv6
+            - dual
+    - name: clusterCidr
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: Cluster CIDR
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_cluster_cidr
+      schema:
+        openAPIV3Schema:
+          description: IP range for pod IPs. Cluster networking values cannot be changed after the cluster is created.
+          type: string
+          default: 10.42.0.0/16
+    - name: serviceCidr
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: Service CIDR
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_service_cidr
+      schema:
+        openAPIV3Schema:
+          description: IP range for service cluster IPs. Must not overlap the cluster CIDR.
+          type: string
+          default: 10.43.0.0/16
+    - name: nodePortRange
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: NodePort Service Port Range
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_nodeport_service_port_range
+      schema:
+        openAPIV3Schema:
+          description: The port range reserved on every node for NodePort services.
+          type: string
+          default: 30000-32767
+    - name: clusterDns
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Cluster DNS
+          toboggan.md/label: Cluster DNS
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_cluster_dns
+      schema:
+        openAPIV3Schema:
+          description: IP address of the cluster DNS service. Must be within the service CIDR.
+          type: string
+          default: 10.43.0.10
+    - name: clusterDomain
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Cluster DNS
+          toboggan.md/label: Cluster Domain
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_cluster_domain
+      schema:
+        openAPIV3Schema:
+          description: The DNS domain of services and pods in the cluster.
+          type: string
+          default: cluster.local
+    # PROVIDER: rke2-capa removes truncateHostnames, which leaves tlsSan as an ungrouped Networking variable
+    - name: truncateHostnames
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Hostnames
+          toboggan.md/label: Truncate Hostnames
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_truncate_hostnames
+      schema:
+        openAPIV3Schema:
+          description: Limit the hostnames of machines that Rancher provisions to 15 characters, for NetBIOS compatibility. Only set at creation. No effect on a custom cluster, whose machines keep their own hostnames.
+          type: boolean
+          default: false
+    - name: tlsSan
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Hostnames
+          toboggan.md/label: TLS Alternate Names
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_tls_alternate_names
+      schema:
+        openAPIV3Schema:
+          description: Additional hostnames or IP addresses added as subject alternative names on the server TLS certificate.
+          type: array
+          items:
+            type: string
+    - name: aceEnabled
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/label: Enable the authorized cluster endpoint
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_authorized_cluster_endpoint
+      schema:
+        openAPIV3Schema:
+          description: Lets kubectl reach the cluster API directly instead of through the Rancher server.
+          type: boolean
+          default: false
+    - name: aceFqdn
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/toggled-by: aceEnabled
+          toboggan.md/label: FQDN
+      schema:
+        openAPIV3Schema:
+          description: A FQDN which will resolve to the healthy control plane nodes of the cluster.
+          type: string
+    - name: aceCaCerts
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/toggled-by: aceEnabled
+          toboggan.md/label: CA Certificates
+          toboggan.md/component: TemplateMultilineText
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          description: Certificates required for the client to successfully verify the validity of the certificate returned by the endpoint.
+          type: string
+
+    # Advanced
+    # not in rke2-capa.yaml 1.0.0 or k3s-aws-complex.yaml; both apply to any RKE2 or K3s cluster
+    - name: agentEnvVars
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/label: Agent Environment Variables
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/item-order: name, value
+          toboggan.md/compact: 'true'
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_agent_environment_vars
+      schema:
+        openAPIV3Schema:
+          description: Environment variables set on the Rancher system agent and the RKE2 service on every machine, for example HTTP_PROXY and NO_PROXY.
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required:
+              - name
+            properties:
+              name:
+                type: string
+                description: Letters, numbers and underscores, not starting with a number.
+                pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Name
+              value:
+                type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Value
+    - name: etcdSnapshots
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: etcd Snapshots
+          toboggan.md/label: Automatic snapshots
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_automatic_snapshots
+      schema:
+        openAPIV3Schema:
+          description: Take recurring etcd snapshots on every etcd machine, so the cluster can be restored from a snapshot. When off, only snapshots you take manually exist.
+          type: boolean
+          default: true
+    - name: etcdSnapshotCron
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: etcd Snapshots
+          toboggan.md/toggled-by: etcdSnapshots
+          toboggan.md/label: Schedule (cron)
+      schema:
+        openAPIV3Schema:
+          description: When snapshots are taken, as a five-field cron expression. The default is every 5 hours.
+          type: string
+          default: 0 */5 * * *
+    - name: etcdSnapshotRetention
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: etcd Snapshots
+          toboggan.md/toggled-by: etcdSnapshots
+          toboggan.md/label: Snapshots Kept per Machine
+      schema:
+        openAPIV3Schema:
+          description: Older snapshots are deleted when a new one is taken.
+          type: integer
+          default: 5
+          minimum: 1
+
+    # Cluster Membership
+    - name: clustermembership
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster Membership
+          toboggan.md/component: TemplateClusterMembership
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          type: string
+
+    # PROVIDER: infrastructure variables. rke2-capa adds the sections CAPI Cluster Configuration (region, VPC),
+    # Network Security (ingress rules) and Machine Configuration (pool defaults and overrides) here.
+    # k3s-aws-complex adds Machine Configuration (region, zone, VPC/subnet, instance, IPv6).

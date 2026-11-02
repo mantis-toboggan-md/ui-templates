@@ -22,6 +22,30 @@ Handlebars.registerHelper('json', (value) => JSON.stringify(value === undefined 
 const setOverrides = (overrides = []) => overrides.filter((o) => o.value !== undefined && o.value !== null && o.value !== '');
 
 export const generateManifest = (store, uitemplate, variableConfiguration = [], requestedResources = {}) => {
+  const entries = generateObjects(store, uitemplate, variableConfiguration, requestedResources);
+
+  return entries ? dumpObjects(store, entries.map((e) => e.object)) : null;
+};
+
+export const dumpObjects = (store, objects = []) => {
+  try {
+    return objects.map((r) => jsyaml.dump(r)).join('\n---\n\n');
+  } catch (e) {
+    store.dispatch('notifications/add',
+      {
+        level:   NotificationLevel.Warning,
+        title:   `Error generating manifest`,
+        message: e
+      }
+    );
+  }
+};
+
+/**
+ * patched resources in manifest order, each with the name of the template resource it was created from
+ * @returns [{ resourceName, object }], or null if the template has no resources, variables or patches
+ */
+export const generateObjects = (store, uitemplate, variableConfiguration = [], requestedResources = {}) => {
   const { resources, variables, patches } = (uitemplate?.spec || {});
 
   if (!resources || !variables || !patches) {
@@ -119,7 +143,7 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
 
           // get other variables
           // do patch
-          const targetResources = requestedResources[target];
+          const targetResources = requestedResources[target] || [];
 
           targetResources.forEach((r, targetIdx) => {
             const objectToBePatched = r.objectToBePatched;
@@ -148,7 +172,7 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
         });
       }
     } else {
-      const targetResources = requestedResources[target];
+      const targetResources = requestedResources[target] || [];
 
       targetResources.forEach((r, targetIdx) => {
         const objectToBePatched = r.objectToBePatched;
@@ -177,26 +201,9 @@ export const generateManifest = (store, uitemplate, variableConfiguration = [], 
     }
   });
 
-  let out;
+  return Object.keys(requestedResources).reduce((all, resourceName) => {
+    all.push(...requestedResources[resourceName].map((r) => ({ resourceName, object: r.objectToBePatched })));
 
-  // finally, yamlize all resources and combine them into one yaml manifest
-  try {
-    const allResourcesToSave = Object.keys(requestedResources).reduce((all, resourceName) => {
-      all.push(...requestedResources[resourceName].map((r) => r.objectToBePatched));
-
-      return all;
-    }, []);
-
-    out = allResourcesToSave.map((r) => jsyaml.dump(r)).join('\n---\n\n');
-  } catch (e) {
-    store.dispatch('notifications/add',
-      {
-        level:   NotificationLevel.Warning,
-        title:   `Error generating manifest`,
-        message: e
-      }
-    );
-  }
-
-  return out;
+    return all;
+  }, []);
 };

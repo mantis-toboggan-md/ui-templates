@@ -12,9 +12,18 @@ spec:
         openAPIV3Schema:
           type: object
           properties:
-            spec: 
+            spec:
               type: object
               properties:
+                series:
+                  type: string
+                  description: |-
+                    Name of the series this template is a version of. Templates with the same series are listed as versions of one template.
+                    A template without a series is its own series, named after the template.
+                version:
+                  type: string
+                  description: |-
+                    Version of this template within its series. The description of the version is the template's field.cattle.io/description annotation.
                 variables:
                   type: array
                   items:

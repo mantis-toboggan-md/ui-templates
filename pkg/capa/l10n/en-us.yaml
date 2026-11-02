@@ -187,6 +187,9 @@ capa:
     securityGroups:
       label: Security Groups
       none: None
+    sshKey:
+      label: SSH Key Name
+      none: None
   errors:
     creatingInfrastructureClusterConfig: "Error creating infrastructure cluster config: {error}"
     removingOldMachineConfig: "Error removing old machine config: {error}"

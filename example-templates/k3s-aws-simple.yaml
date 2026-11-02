@@ -3,7 +3,11 @@ kind: Template
 metadata:
   name: k3s-aws-simple
   namespace: default
+  annotations:
+    field.cattle.io/description: K3s on Amazon EC2 with sensible defaults. Asks only for a name, a region and, for each machine pool, a machine size and roles.
 spec:
+  series: k3s-aws-simple
+  version: 1.0.0
   patches:
     - path: 'metadata.name'
       target: cluster

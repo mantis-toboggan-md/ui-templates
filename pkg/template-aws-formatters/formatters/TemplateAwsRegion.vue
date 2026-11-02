@@ -1,6 +1,7 @@
 <script>
 import { exceptionToErrorsArray } from '@shell/utils/error';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
+import { NORMAN } from '@shell/config/types';
 
 const CLOUD_CRED_VARIABLE_NAME = 'cloudCredential';
 
@@ -103,6 +104,16 @@ export default {
   },
 
   methods: {
+    async credentialDefaultRegion() {
+      try {
+        const credential = await this.$store.dispatch('rancher/find', { type: NORMAN.CLOUD_CREDENTIAL, id: this.credentialId });
+
+        return credential?.amazonec2credentialConfig?.defaultRegion || null;
+      } catch {
+        return null;
+      }
+    },
+
     async fetchRegionInfo() {
       this.loading = true;
       this.errors = [];
@@ -113,7 +124,7 @@ export default {
       }
 
       try {
-        const region = this.value || this.$store.getters['aws/defaultRegion'];
+        const region = this.value || await this.credentialDefaultRegion() || this.$store.getters['aws/defaultRegion'];
 
         if (!this.value && !this.placeholder) {
           this.$emit('update:value', region);

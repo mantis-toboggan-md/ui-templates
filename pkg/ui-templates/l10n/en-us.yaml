@@ -27,11 +27,28 @@ error:
 uitemplate:
   learnMore: Learn more
   createFromTemplate: Create from Template
+  editWithTemplate: Edit with Template
   dialog:
     save: Save Template
+    saveVersion: Save Version
+    templateTitle: Create a new Template
+    versionTitle: Save a new version of {series}
+    version: Version
+    versionRequired: Version is required.
+    makeDefault: Make this the default version
+    makeDefaultDescription: The series opens on this version when a resource is created from it.
+  edit:
+    templateNotFound: 'The template {template} that created this resource was not found.'
+  values:
+    reviewNote: 'The form values are also saved in ConfigMap {configMap}, so these resources can be edited with this template.'
+    notSaved: 'The form values could not be saved in ConfigMap {configMap}. The resources were created, but they cannot be edited with this template.'
   template:
     title: Template
     label: Template
+    version: Version
+    defaultVersion: '{version} (default)'
+    fieldVisibility: Fields shown
+    showAll: Show all fields
     hideOptional: Hide optional fields
   overrides:
     title: Override global values
@@ -40,8 +57,14 @@ uitemplate:
     remove: Remove {resource} {index}
   resourceName:
     machinePool: Machine Pool
+  objectList:
+    add: Add item
+    addTo: Add an item to {label}
+    remove: Remove {item}
   footer:
     back: Back
     review: Review YAML
     apply: Create
+    save: Save
     saveAsTemplate: Save as a new template
+    saveAsVersion: Save as a new version

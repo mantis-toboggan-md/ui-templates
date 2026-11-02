@@ -37,11 +37,13 @@ export default {
     let resourceType = this.resourceOverride || params.resource;
 
     const inStore = this.storeOverride || store.getters['currentStore'](resourceType);
-    // const realMode = this.realMode;
-    const realMode = _CREATE;
 
     // eslint-disable-next-line prefer-const
     let { namespace, id } = params;
+
+    // an id in the route opens a resource created from a template
+    const editId = id && namespace ? `${ namespace }/${ id }` : id;
+    const realMode = editId ? _EDIT : _CREATE;
 
     // There are 6 "real" modes that can be put into the query string
     // These are mapped down to the 3 regular page "mode"s that create-edit-view components
@@ -107,6 +109,10 @@ export default {
 
         yaml = createYaml(schemas, resourceType, data);
       }
+    } else {
+      liveModel = await store.dispatch(`${ inStore }/find`, { type: resourceType, id: editId });
+      initialModel = await store.dispatch(`${ inStore }/clone`, { resource: liveModel });
+      model = await store.dispatch(`${ inStore }/clone`, { resource: liveModel });
     }
     // else {
     //   let fqid = id;
@@ -175,6 +181,7 @@ export default {
       initialModel,
       liveModel,
       mode,
+      realMode,
       value: model,
       notFound,
     };
@@ -193,18 +200,19 @@ export default {
       resourceSubtype: null,
 
       // Set by fetch
-      resourceType:    null,
-      asYaml:          null,
-      yaml:            null,
-      liveModel:       null,
-      initialModel:    null,
-      mode:            null,
-      as:              null,
-      value:           null,
-      model:           null,
-      notFound:        null,
-      canViewYaml:     null,
-      errors:          []
+      resourceType: null,
+      asYaml:       null,
+      yaml:         null,
+      liveModel:    null,
+      initialModel: null,
+      mode:         null,
+      realMode:     null,
+      as:           null,
+      value:        null,
+      model:        null,
+      notFound:     null,
+      canViewYaml:  null,
+      errors:       []
     };
   },
 };
@@ -234,6 +242,7 @@ export default {
       :mode="mode"
       :resource-type="resourceType"
       :live-model="liveModel"
+      :edit-resource="mode === 'edit' ? liveModel : null"
     />
   </div>
 </template>

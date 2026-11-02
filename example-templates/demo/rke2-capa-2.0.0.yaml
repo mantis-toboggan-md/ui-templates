@@ -1,0 +1,1821 @@
+# rke2-capa 2.0.0: rke2-capa.yaml (1.0.0) with warning banners, per-pool taints and labels,
+# registry mirrors with nested rewrite rules, richer volumes, agent environment variables and etcd snapshots.
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: rke2-capa-2-0-0
+  namespace: default
+  annotations:
+    field.cattle.io/description: >-
+      RKE2 on AWS through Cluster API Provider AWS, with guidance for the advanced options. Creates the AWSCluster,
+      one AWSMachineTemplate per machine pool and the cluster. New in 2.0.0: banners on settings that cannot be
+      changed later or that block provisioning, per-pool node labels and taints, private registry mirrors with
+      rewrite rules, encrypted and provisioned-IOPS data volumes, capacity reservations for on-demand pools, agent
+      environment variables and etcd snapshot settings. Needs Rancher Turtles with the AWS provider and the capa
+      extension.
+spec:
+  series: rke2-capa
+  version: 2.0.0
+  patches:
+    # cluster: basics
+    - path: 'metadata.name'
+      target: cluster
+      template: '{{variables.name}}'
+    - path: 'metadata.annotations["field.cattle.io/description"]'
+      target: cluster
+      template: '{{#if variables.description}}{{{json variables.description}}}{{/if}}'
+    - path: 'spec.kubernetesVersion'
+      target: cluster
+      template: '{{variables.rke2Version}}'
+    - path: 'spec.cloudCredentialSecretName'
+      target: cluster
+      template: '{{variables.cloudCredential}}'
+    - path: 'spec.rkeConfig.infrastructureRef.name'
+      target: cluster
+      template: '{{variables.name}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cni'
+      target: cluster
+      template: '{{variables.cni}}'
+    - path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+      target: cluster
+      template: '{{{json variables.psaTemplate}}}'
+    - path: 'spec.enableNetworkPolicy'
+      target: cluster
+      template: '{{variables.enableNetworkPolicy}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.disable'
+      target: cluster
+      template: |-
+        {{#unless variables.coredns}}
+        - rke2-coredns
+        {{/unless}}
+        {{#unless variables.metricsServer}}
+        - rke2-metrics-server
+        {{/unless}}
+    - path: 'spec.rkeConfig.machineGlobalConfig.ingress-controller'
+      target: cluster
+      template: '{{variables.ingressController}}'
+
+    # cluster: networking
+    - path: 'spec.rkeConfig.networking.stackPreference'
+      target: cluster
+      template: '{{variables.stackPreference}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
+      target: cluster
+      template: '{{#if variables.tlsSan}}{{{json variables.tlsSan}}}{{/if}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+      target: cluster
+      template: '{{{json variables.clusterCidr}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
+      target: cluster
+      template: '{{{json variables.serviceCidr}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+      target: cluster
+      template: '{{{json variables.nodePortRange}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
+      target: cluster
+      template: '{{{json variables.clusterDns}}}'
+    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
+      target: cluster
+      template: '{{{json variables.clusterDomain}}}'
+    - path: 'spec.localClusterAuthEndpoint.enabled'
+      target: cluster
+      template: '{{variables.aceEnabled}}'
+    - path: 'spec.localClusterAuthEndpoint.fqdn'
+      target: cluster
+      template: '{{#if variables.aceEnabled}}{{{json variables.aceFqdn}}}{{/if}}'
+    - path: 'spec.localClusterAuthEndpoint.caCerts'
+      target: cluster
+      template: '{{#if variables.aceEnabled}}{{{json variables.aceCaCerts}}}{{/if}}'
+
+    # cluster: registries
+    # rancher stores mirrors and configs as maps keyed by registry hostname; the form edits them as lists
+    - path: 'spec.rkeConfig.registries.mirrors'
+      target: cluster
+      template: |-
+        {{#each variables.registryMirrors}}
+        {{{json this.hostname}}}:
+          endpoint: {{{json this.endpoints}}}
+          {{#if this.rewrites}}
+          rewrite:
+            {{#each this.rewrites}}
+            {{{json this.pattern}}}: {{{json this.replacement}}}
+            {{/each}}
+          {{/if}}
+        {{else}}
+        {}
+        {{/each}}
+    # useAuth and useClientCertificate only show fields in the form, so each field is written by name
+    - path: 'spec.rkeConfig.registries.configs'
+      target: cluster
+      template: |-
+        {{#each variables.registryConfigs}}
+        {{{json this.hostname}}}:
+          insecureSkipVerify: {{#if this.insecureSkipVerify}}true{{else}}false{{/if}}
+          {{#if this.useAuth}}
+          {{#if this.authConfigSecretName}}
+          authConfigSecretName: {{{json this.authConfigSecretName}}}
+          {{/if}}
+          {{/if}}
+          {{#if this.useClientCertificate}}
+          {{#if this.tlsSecretName}}
+          tlsSecretName: {{{json this.tlsSecretName}}}
+          {{/if}}
+          {{/if}}
+        {{else}}
+        {}
+        {{/each}}
+
+    # cluster: advanced
+    - path: 'spec.agentEnvVars'
+      target: cluster
+      template: '{{#if variables.agentEnvVars}}{{{json variables.agentEnvVars}}}{{/if}}'
+    - path: 'spec.rkeConfig.etcd.disableSnapshots'
+      target: cluster
+      template: '{{#if variables.etcdSnapshots}}false{{else}}true{{/if}}'
+    - path: 'spec.rkeConfig.etcd.snapshotScheduleCron'
+      target: cluster
+      template: '{{#if variables.etcdSnapshots}}{{{json variables.etcdSnapshotCron}}}{{/if}}'
+    - path: 'spec.rkeConfig.etcd.snapshotRetention'
+      target: cluster
+      template: '{{#if variables.etcdSnapshots}}{{variables.etcdSnapshotRetention}}{{/if}}'
+
+    # AWSCluster
+    - path: 'metadata.name'
+      target: awsCluster
+      template: '{{variables.name}}'
+    - path: 'spec.region'
+      target: awsCluster
+      template: '{{variables.region}}'
+    - path: 'spec.identityRef.name'
+      target: awsCluster
+      template: '{{{json variables.identity}}}'
+    # an empty string adds no key; an omitted key makes CAPA use a key named default
+    - path: 'spec.sshKeyName'
+      target: awsCluster
+      template: '{{{json variables.sshKeyName}}}'
+    - path: 'spec.additionalTags'
+      target: awsCluster
+      template: '{{#if variables.additionalTags}}{{{json variables.additionalTags}}}{{/if}}'
+    - path: 'spec.network.vpc'
+      target: awsCluster
+      template: |-
+        {{#if variables.useExistingVpc}}
+        id: {{{json variables.vpcId}}}
+        {{else if variables.vpcCidrBlock}}
+        cidrBlock: {{{json variables.vpcCidrBlock}}}
+        {{/if}}
+        {{#if variables.enableIpv6}}
+        ipv6: {}
+        {{/if}}
+    # hidden toggled variables keep their values, so everything chosen for an existing vpc is guarded by useExistingVpc
+    - path: 'spec.network.subnets'
+      target: awsCluster
+      template: |-
+        {{#if variables.useExistingVpc}}
+        {{#each variables.subnets}}
+        - id: {{{json this}}}
+        {{/each}}
+        {{/if}}
+    - path: 'spec.network.securityGroupOverrides'
+      target: awsCluster
+      template: |-
+        {{#if variables.useExistingVpc}}
+        {{#if variables.sgOverrideControlPlane}}
+        controlplane: {{{json variables.sgOverrideControlPlane}}}
+        {{/if}}
+        {{#if variables.sgOverrideNode}}
+        node: {{{json variables.sgOverrideNode}}}
+        {{/if}}
+        {{#if variables.sgOverrideApiServerLb}}
+        apiserver-lb: {{{json variables.sgOverrideApiServerLb}}}
+        {{/if}}
+        {{#if variables.sgOverrideLb}}
+        lb: {{{json variables.sgOverrideLb}}}
+        {{/if}}
+        {{/if}}
+    # CAPA adds ingress rules only to the security groups it creates
+    - path: 'spec.network.additionalControlPlaneIngressRules'
+      target: awsCluster
+      template: |-
+        {{#if variables.useExistingVpc}}
+        {{#unless variables.sgOverrideControlPlane}}
+        {{#each variables.additionalControlPlaneIngressRules}}
+        - {{{json this}}}
+        {{/each}}
+        {{/unless}}
+        {{else}}
+        {{#each variables.additionalControlPlaneIngressRules}}
+        - {{{json this}}}
+        {{/each}}
+        {{/if}}
+    # rke2 agents join through the supervisor port; etcd members talk to each other on 2379-2380
+    - path: 'spec.network.additionalNodeIngressRules'
+      target: awsCluster
+      template: |-
+        {{#if variables.useExistingVpc}}
+        {{#unless variables.sgOverrideNode}}
+        - {description: RKE2 supervisor API, protocol: tcp, fromPort: 9345, toPort: 9345, sourceSecurityGroupRoles: [controlplane, node]}
+        - {description: ETCD client and peer, protocol: tcp, fromPort: 2379, toPort: 2380, sourceSecurityGroupRoles: [controlplane, node]}
+        {{#each variables.additionalNodeIngressRules}}
+        - {{{json this}}}
+        {{/each}}
+        {{/unless}}
+        {{else}}
+        - {description: RKE2 supervisor API, protocol: tcp, fromPort: 9345, toPort: 9345, sourceSecurityGroupRoles: [controlplane, node]}
+        - {description: ETCD client and peer, protocol: tcp, fromPort: 2379, toPort: 2380, sourceSecurityGroupRoles: [controlplane, node]}
+        {{#each variables.additionalNodeIngressRules}}
+        - {{{json this}}}
+        {{/each}}
+        {{/if}}
+    # the ports each container network needs between machines
+    - path: 'spec.network.cni.cniIngressRules'
+      target: awsCluster
+      template: |-
+        {{#if (eq variables.cni "calico")}}
+        - {description: Calico VXLAN, protocol: udp, fromPort: 4789, toPort: 4789}
+        - {description: Calico Typha, protocol: tcp, fromPort: 5473, toPort: 5473}
+        {{/if}}
+        {{#if (eq variables.cni "multus,calico")}}
+        - {description: Calico VXLAN, protocol: udp, fromPort: 4789, toPort: 4789}
+        - {description: Calico Typha, protocol: tcp, fromPort: 5473, toPort: 5473}
+        {{/if}}
+        {{#if (eq variables.cni "canal")}}
+        - {description: Canal VXLAN, protocol: udp, fromPort: 8472, toPort: 8472}
+        {{/if}}
+        {{#if (eq variables.cni "multus,canal")}}
+        - {description: Canal VXLAN, protocol: udp, fromPort: 8472, toPort: 8472}
+        {{/if}}
+        {{#if (eq variables.cni "cilium")}}
+        - {description: Cilium VXLAN, protocol: udp, fromPort: 8472, toPort: 8472}
+        - {description: Cilium Healthcheck, protocol: tcp, fromPort: 4240, toPort: 4240}
+        - {description: Cilium Healthcheck, protocol: icmp, fromPort: 0, toPort: -1}
+        - {description: Cilium Healthcheck, protocol: icmp, fromPort: 8, toPort: -1}
+        {{/if}}
+        {{#if (eq variables.cni "multus,cilium")}}
+        - {description: Cilium VXLAN, protocol: udp, fromPort: 8472, toPort: 8472}
+        - {description: Cilium Healthcheck, protocol: tcp, fromPort: 4240, toPort: 4240}
+        - {description: Cilium Healthcheck, protocol: icmp, fromPort: 0, toPort: -1}
+        - {description: Cilium Healthcheck, protocol: icmp, fromPort: 8, toPort: -1}
+        {{/if}}
+        {{#if (eq variables.cni "flannel")}}
+        - {description: Flannel VXLAN, protocol: udp, fromPort: 4789, toPort: 4789}
+        {{/if}}
+        {{#each variables.additionalCniIngressRules}}
+        - {{{json this}}}
+        {{/each}}
+
+    # machine pools: AWSMachineTemplate
+    - path: 'metadata.name'
+      target: machinePool
+      template: '{{variables.name}}-{{variables.poolName}}'
+    - path: 'spec.template.spec.instanceType'
+      target: machinePool
+      template: '{{variables.instanceType}}'
+    - path: 'spec.template.spec.ami.id'
+      target: machinePool
+      template: '{{{json variables.ami}}}'
+    # clusterawsadm creates one instance profile for control plane machines and one for the others
+    - path: 'spec.template.spec.iamInstanceProfile'
+      target: machinePool
+      template: '{{#if variables.iamInstanceProfile}}{{{json variables.iamInstanceProfile}}}{{else if variables.controlPlaneRole}}control-plane.cluster-api-provider-aws.sigs.k8s.io{{else}}nodes.cluster-api-provider-aws.sigs.k8s.io{{/if}}'
+    - path: 'spec.template.spec.sshKeyName'
+      target: machinePool
+      template: '{{{json variables.sshKeyName}}}'
+    - path: 'spec.template.spec.instanceMetadataOptions.httpTokens'
+      target: machinePool
+      template: '{{variables.httpTokens}}'
+    - path: 'spec.template.spec.instanceMetadataOptions.httpPutResponseHopLimit'
+      target: machinePool
+      template: '{{variables.httpPutResponseHopLimit}}'
+    - path: 'spec.template.spec.cloudInit.insecureSkipSecretsManager'
+      target: machinePool
+      template: '{{variables.skipSecretsManager}}'
+    - path: 'spec.template.spec.publicIP'
+      target: machinePool
+      template: '{{variables.publicIP}}'
+    - path: 'spec.template.spec.subnet'
+      target: machinePool
+      template: '{{#if variables.useExistingVpc}}{{#if variables.subnet}}id: {{{json variables.subnet}}}{{/if}}{{/if}}'
+    - path: 'spec.template.spec.marketType'
+      target: machinePool
+      template: '{{variables.marketType}}'
+    - path: 'spec.template.spec.spotMarketOptions'
+      target: machinePool
+      template: '{{#if (eq variables.marketType "Spot")}}{{#if variables.spotMaxPrice}}maxPrice: {{{json variables.spotMaxPrice}}}{{else}}{}{{/if}}{{/if}}'
+    # CAPA targets the reservation for OnDemand and CapacityBlock; it rejects a reservation with Spot
+    - path: 'spec.template.spec.capacityReservationId'
+      target: machinePool
+      template: '{{#unless (eq variables.marketType "Spot")}}{{#if variables.capacityReservationId}}{{{json variables.capacityReservationId}}}{{/if}}{{/unless}}'
+    - path: 'spec.template.spec.rootVolume.size'
+      target: machinePool
+      template: '{{variables.rootVolumeSize}}'
+    - path: 'spec.template.spec.rootVolume.type'
+      target: machinePool
+      template: '{{variables.rootVolumeType}}'
+    - path: 'spec.template.spec.rootVolume.encrypted'
+      target: machinePool
+      template: '{{variables.encryptRootVolume}}'
+    - path: 'spec.template.spec.rootVolume.encryptionKey'
+      target: machinePool
+      template: '{{#if variables.encryptRootVolume}}{{#if variables.rootVolumeEncryptionKey}}{{{json variables.rootVolumeEncryptionKey}}}{{/if}}{{/if}}'
+    # a hidden encryptionKey keeps its value, so it is written only while encrypted is on
+    - path: 'spec.template.spec.nonRootVolumes'
+      target: machinePool
+      template: |-
+        {{#each variables.nonRootVolumes}}
+        - deviceName: {{{json this.deviceName}}}
+          size: {{{json this.size}}}
+          {{#if this.type}}
+          type: {{{json this.type}}}
+          {{/if}}
+          {{#if this.iops}}
+          iops: {{{json this.iops}}}
+          {{/if}}
+          {{#if this.throughput}}
+          throughput: {{{json this.throughput}}}
+          {{/if}}
+          encrypted: {{#if this.encrypted}}true{{else}}false{{/if}}
+          {{#if this.encrypted}}
+          {{#if this.encryptionKey}}
+          encryptionKey: {{{json this.encryptionKey}}}
+          {{/if}}
+          {{/if}}
+        {{/each}}
+    - path: 'spec.template.spec.additionalSecurityGroups'
+      target: machinePool
+      template: |-
+        {{#if variables.useExistingVpc}}
+        {{#each variables.additionalSecurityGroups}}
+        - id: {{{json this}}}
+        {{/each}}
+        {{/if}}
+    - path: 'spec.template.spec.additionalTags'
+      target: machinePool
+      template: '{{#if variables.machineTags}}{{{json variables.machineTags}}}{{/if}}'
+
+    # machine pools: cluster spec entries; runs after the machine template name patch
+    - iterate: machinePool
+      op: append
+      path: 'spec.rkeConfig.machinePools'
+      target: cluster
+      template: |-
+        name: {{iterate.overrides.poolName}}
+        etcdRole: {{iterate.overrides.etcdRole}}
+        controlPlaneRole: {{iterate.overrides.controlPlaneRole}}
+        workerRole: {{iterate.overrides.workerRole}}
+        hostnamePrefix: ''
+        labels: {{#if iterate.overrides.nodeLabels}}{{{json iterate.overrides.nodeLabels}}}{{else}}{}{{/if}}
+        {{#if iterate.overrides.taints}}
+        taints: {{{json iterate.overrides.taints}}}
+        {{/if}}
+        quantity: {{iterate.overrides.quantity}}
+        unhealthyNodeTimeout: 0m
+        machineConfigRef:
+          kind: AWSMachineTemplate
+          apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+          name: {{iterate.resource.metadata.name}}
+        drainBeforeDelete: true
+  resources:
+    - name: awsCluster
+      k8s-type: infrastructure.cluster.x-k8s.io.awscluster
+      max: 1
+      min: 1
+      required: true
+      template: |-
+        type: infrastructure.cluster.x-k8s.io.awscluster
+        kind: AWSCluster
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+        metadata:
+          namespace: fleet-default
+          name: REPLACE_ME
+        spec:
+          region: REPLACE_ME
+          identityRef:
+            kind: AWSClusterStaticIdentity
+            name: REPLACE_ME
+          sshKeyName: ''
+          controlPlaneLoadBalancer:
+            healthCheckProtocol: TCP
+            loadBalancerType: nlb
+            scheme: internal
+          network: {}
+    - name: machinePool
+      k8s-type: infrastructure.cluster.x-k8s.io.awsmachinetemplate
+      min: 1
+      max: 9999
+      required: true
+      variables:
+        - name: poolName
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/label: Pool Name
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_pool_name
+          schema:
+            openAPIV3Schema:
+              description: Combined with the cluster name to name the pool's AWSMachineTemplate, so pool names only need to be unique within this cluster.
+              type: string
+              pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+        - name: quantity
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/label: Machine Count
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_machine_count
+          schema:
+            openAPIV3Schema:
+              description: The number of machines in this pool.
+              type: integer
+              default: 1
+              minimum: 1
+        - name: etcdRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: etcd
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_roles
+          schema:
+            openAPIV3Schema:
+              description: Machines that store cluster state. Use an odd number of etcd machines across all pools.
+              type: boolean
+              default: true
+        - name: controlPlaneRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: Control Plane
+          schema:
+            openAPIV3Schema:
+              description: Machines that run the Kubernetes API server, scheduler, controller manager and the AWS cloud controller manager.
+              type: boolean
+              default: true
+        - name: workerRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles
+              toboggan.md/label: Worker
+          schema:
+            openAPIV3Schema:
+              description: Machines that run workloads.
+              type: boolean
+              default: true
+        - name: subnet
+          required: false
+          metadata:
+            annotations:
+              toboggan.md/group: Placement
+              toboggan.md/label: Subnet
+              toboggan.md/component: TemplateCapaSubnets
+          schema:
+            openAPIV3Schema:
+              description: With an existing VPC, the subnet of this pool's machines, which also fixes their availability zone. None lets CAPA place them in one of the cluster's subnets.
+              type: string
+              default: ''
+        - name: publicIP
+          required: false
+          metadata:
+            annotations:
+              toboggan.md/group: Placement
+              toboggan.md/label: Assign a public IP
+          schema:
+            openAPIV3Schema:
+              description: Give this pool's machines a public IP address. A public IP can only be used with subnets defined on the cluster.
+              type: boolean
+              default: false
+        - name: marketType
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Purchasing
+              toboggan.md/label: Market Type
+              toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/spot-instances.html#using-spot-instances-with-awsmachine
+          schema:
+            openAPIV3Schema:
+              description: OnDemand instances run at the standard price. Spot instances use spare capacity at a lower price and can be reclaimed by AWS at short notice; use them for pools that only run interruptible workloads. CapacityBlock instances run in capacity purchased in advance.
+              type: string
+              default: OnDemand
+              enum:
+                - OnDemand
+                - Spot
+                - CapacityBlock
+        - name: spotMaxPrice
+          required: false
+          metadata:
+            annotations:
+              toboggan.md/group: Purchasing
+              toboggan.md/label: Spot Max Price (USD per hour)
+          schema:
+            openAPIV3Schema:
+              description: Only used with Spot. Leave empty to pay at most the on-demand price, which AWS recommends.
+              type: string
+              pattern: '^[0-9]+(\.[0-9]{1,5})?$'
+        - name: capacityReservationId
+          required: false
+          metadata:
+            annotations:
+              toboggan.md/group: Purchasing
+              toboggan.md/label: Capacity Reservation ID
+              toboggan.md/highlight: warning
+          schema:
+            openAPIV3Schema:
+              description: Required with CapacityBlock, optional with OnDemand, ignored with Spot. The reservation's availability zone and instance type must match this pool's subnet and instance type, or the machines do not start.
+              type: string
+              pattern: '^cr-[0-9a-f]{8,17}$'
+        - name: nodeLabels
+          required: false
+          metadata:
+            annotations:
+              toboggan.md/group: Node Labels and Taints
+              toboggan.md/label: Kubernetes Node Labels
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_kubernetes_node_labels
+          schema:
+            openAPIV3Schema:
+              description: Labels added to the Kubernetes node of every machine in this pool, for node selectors and affinity rules.
+              type: object
+              additionalProperties:
+                type: string
+        - name: taints
+          required: false
+          metadata:
+            annotations:
+              toboggan.md/group: Node Labels and Taints
+              toboggan.md/label: Taints
+              toboggan.md/item-order: key, value, effect
+              toboggan.md/compact: 'true'
+              toboggan.md/item-label: '{{#if item.key}}{{item.key}}{{#if item.value}}={{item.value}}{{/if}}:{{item.effect}}{{/if}}'
+              toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_taints
+          schema:
+            openAPIV3Schema:
+              description: Taints added to the Kubernetes node of every machine in this pool. Only pods with a matching toleration are scheduled there.
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                required:
+                  - key
+                  - effect
+                properties:
+                  key:
+                    type: string
+                    description: For example dedicated or spot.
+                    metadata:
+                      annotations:
+                        toboggan.md/label: Key
+                  value:
+                    type: string
+                    metadata:
+                      annotations:
+                        toboggan.md/label: Value
+                  effect:
+                    type: string
+                    description: NoSchedule keeps new pods off. PreferNoSchedule avoids the node when possible. NoExecute also evicts running pods without a toleration.
+                    default: NoSchedule
+                    enum:
+                      - NoSchedule
+                      - PreferNoSchedule
+                      - NoExecute
+                    metadata:
+                      annotations:
+                        toboggan.md/label: Effect
+      overrides:
+        - instanceType
+        - ami
+        - iamInstanceProfile
+        - sshKeyName
+        - rootVolumeSize
+        - rootVolumeType
+      template: |-
+        type: infrastructure.cluster.x-k8s.io.awsmachinetemplate
+        kind: AWSMachineTemplate
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+        metadata:
+          namespace: fleet-default
+          name: REPLACE_ME
+        spec:
+          template:
+            spec:
+              ami:
+                id: REPLACE_ME
+              cloudInit:
+                insecureSkipSecretsManager: true
+              iamInstanceProfile: REPLACE_ME
+              instanceMetadataOptions:
+                httpEndpoint: enabled
+                httpTokens: required
+                httpPutResponseHopLimit: 2
+              instanceType: t3.medium
+              marketType: OnDemand
+              publicIP: false
+              rootVolume:
+                encrypted: false
+                size: 32
+                type: gp3
+              sshKeyName: ''
+              privateDnsName:
+                hostnameType: resource-name
+    - name: cluster
+      k8s-type: provisioning.cattle.io.cluster
+      max: 1
+      min: 1
+      required: true
+      template: |-
+        type: provisioning.cattle.io.cluster
+        kind: Cluster
+        apiVersion: provisioning.cattle.io/v1
+        metadata:
+          namespace: fleet-default
+          name: REPLACE_ME
+          annotations: {}
+        spec:
+          rkeConfig:
+            chartValues: {}
+            upgradeStrategy:
+              controlPlaneConcurrency: '1'
+              controlPlaneDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+              workerConcurrency: '1'
+              workerDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+            dataDirectories:
+              systemAgent: ''
+              provisioning: ''
+              k8sDistro: ''
+            machineGlobalConfig:
+              cni: calico
+              disable-kube-proxy: false
+              etcd-expose-metrics: false
+              ingress-controller: traefik
+            # CAPA needs the external cloud provider, with the in-tree cloud controller off on control plane and etcd machines
+            # the CAPA extension compares these entries exactly before it lets the cluster be edited
+            machineSelectorConfig:
+              - config:
+                  cloud-provider-name: external
+                  protect-kernel-defaults: false
+              - config:
+                  disable-cloud-controller: 'true'
+                machineLabelSelector:
+                  matchExpressions:
+                    - key: rke.cattle.io/control-plane-role
+                      operator: In
+                      values:
+                        - 'true'
+              - config:
+                  disable-cloud-controller: 'true'
+                machineLabelSelector:
+                  matchExpressions:
+                    - key: rke.cattle.io/etcd-role
+                      operator: In
+                      values:
+                        - 'true'
+            # the AWS cloud controller manager authenticates with the control plane machines' instance profile
+            additionalManifest: |-
+              apiVersion: helm.cattle.io/v1
+              kind: HelmChart
+              metadata:
+                name: aws-cloud-controller-manager
+                namespace: kube-system
+              spec:
+                chart: aws-cloud-controller-manager
+                repo: https://kubernetes.github.io/cloud-provider-aws
+                targetNamespace: kube-system
+                bootstrap: true
+                valuesContent: |-
+                  hostNetworking: true
+                  nodeSelector:
+                    node-role.kubernetes.io/control-plane: "true"
+                  args:
+                    - --configure-cloud-routes=false
+                    - --v=5
+                    - --cloud-provider=aws
+                  tolerations:
+                    - key: node.cloudprovider.kubernetes.io/uninitialized
+                      value: "true"
+                      effect: NoSchedule
+                    - key: node-role.kubernetes.io/master
+                      effect: NoSchedule
+                    - key: node-role.kubernetes.io/control-plane
+                      effect: NoSchedule
+                    - key: node-role.kubernetes.io/etcd
+                      effect: NoExecute
+            infrastructureRef:
+              kind: AWSCluster
+              apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+              namespace: fleet-default
+              name: REPLACE_ME
+            etcd:
+              disableSnapshots: false
+              s3: null
+              snapshotRetention: 5
+              snapshotScheduleCron: 0 */5 * * *
+            networking: {}
+            registries:
+              configs: {}
+              mirrors: {}
+          kubernetesVersion: REPLACE_ME
+          defaultPodSecurityAdmissionConfigurationTemplateName: ''
+          localClusterAuthEndpoint:
+            enabled: false
+          cloudCredentialSecretName: REPLACE_ME
+  # document order: the AWSCluster and machine templates exist before the cluster that references them
+  resourceDefaults:
+    - name: awsCluster
+    - name: machinePool
+      variables:
+        - name: poolName
+          value: pool1
+    - name: cluster
+  variables:
+    # Cluster
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Cluster Name
+      schema:
+        openAPIV3Schema:
+          description: Lowercase letters, numbers and hyphens. Also the name of the AWSCluster, and the start of every machine template name.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: description
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Cluster Description
+      schema:
+        openAPIV3Schema:
+          description: Shown in the cluster list under the cluster name.
+          type: string
+    - name: cloudCredential
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/component: TemplateCloudCredentialAws
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          description: Rancher cloud credentials allow your Rancher server to communicate with and request compute resources from Amazon Web Services.
+          type: string
+          default: ''
+    - name: identity
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/component: TemplateCapaIdentity
+          toboggan.md/label: AWS Cluster Static Identity
+          toboggan.md/highlight: warning
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/how-to-guides/advanced-user-guides/capi-infrastructure-providers#_capa
+      schema:
+        openAPIV3Schema:
+          description: CAPA authenticates to AWS with the AWSClusterStaticIdentity that Rancher creates from the cloud credential, so the credential's keys need the CAPA controller permissions that clusterawsadm defines. The cluster cannot be created until the identity exists.
+          type: string
+
+    # Basics
+    - name: rke2Version
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/component: TemplateCapaKubernetesVersion
+          toboggan.md/label: Kubernetes Version
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_kubernetes_version
+      schema:
+        openAPIV3Schema:
+          description: The RKE2 version installed on every machine. The newest release is selected by default. CAPI infrastructure providers provision RKE2 clusters only.
+          type: string
+    - name: cni
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/label: Container Network
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_container_network_provider
+      schema:
+        openAPIV3Schema:
+          description: The CNI plugin. It cannot be changed after the cluster is created. The ports it uses between machines are opened in the security groups that CAPA creates.
+          type: string
+          default: calico
+          enum:
+            - calico
+            - canal
+            - cilium
+            - flannel
+            - multus,calico
+            - multus,canal
+            - multus,cilium
+    - name: psaTemplate
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Pod Security Admission Configuration Template
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_pod_security_admission_configuration_template
+      schema:
+        openAPIV3Schema:
+          description: The default pod security admission configuration for the cluster. None uses the configuration embedded in RKE2.
+          type: string
+          default: ''
+          enum:
+            - ''
+            - rancher-privileged
+            - rancher-restricted
+    - name: enableNetworkPolicy
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: Security
+          toboggan.md/label: Project Network Isolation
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_project_network_isolation
+      schema:
+        openAPIV3Schema:
+          description: Block traffic between projects. Pods in one project cannot reach pods in another project.
+          type: boolean
+          default: false
+    - name: coredns
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: CoreDNS
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_coredns
+      schema:
+        openAPIV3Schema:
+          description: In-cluster DNS. Disable only if you deploy another DNS provider.
+          type: boolean
+          default: true
+    - name: metricsServer
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Metrics Server
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_metrics_server
+      schema:
+        openAPIV3Schema:
+          description: Resource metrics for kubectl top and the horizontal pod autoscaler.
+          type: boolean
+          default: true
+    - name: ingressController
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Basics
+          toboggan.md/group: System Services
+          toboggan.md/label: Ingress Controller
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_ingress
+      schema:
+        openAPIV3Schema:
+          description: The ingress controller installed in the cluster. none installs no ingress controller.
+          type: string
+          default: traefik
+          enum:
+            - traefik
+            - ingress-nginx
+            - none
+
+    # Networking
+    - name: stackPreference
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/label: Stack Preference
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_stack_preference
+      schema:
+        openAPIV3Schema:
+          description: The networking stack used by the cluster. ipv4 uses 127.0.0.1, dual uses localhost and ipv6 uses [::1].
+          type: string
+          default: dual
+          enum:
+            - ipv4
+            - ipv6
+            - dual
+    - name: tlsSan
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/label: TLS Alternate Names
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_tls_alternate_names
+      schema:
+        openAPIV3Schema:
+          description: Additional hostnames or IP addresses added as subject alternative names on the server TLS certificate.
+          type: array
+          items:
+            type: string
+    - name: clusterCidr
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: Cluster CIDR
+          toboggan.md/highlight: warning
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_cluster_cidr
+      schema:
+        openAPIV3Schema:
+          description: IP range for pod IPs. Must not overlap the VPC CIDR block or any network the pods need to reach. The IP ranges cannot be changed after the cluster is created.
+          type: string
+          format: cidr
+          default: 10.42.0.0/16
+    - name: serviceCidr
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: Service CIDR
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_service_cidr
+      schema:
+        openAPIV3Schema:
+          description: IP range for service cluster IPs. Must not overlap the cluster CIDR or the VPC CIDR block.
+          type: string
+          format: cidr
+          default: 10.43.0.0/16
+    - name: nodePortRange
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: IP Ranges
+          toboggan.md/label: NodePort Service Port Range
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_nodeport_service_port_range
+      schema:
+        openAPIV3Schema:
+          description: The port range reserved on every node for NodePort services.
+          type: string
+          default: 30000-32767
+    - name: clusterDns
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Cluster DNS
+          toboggan.md/label: Cluster DNS
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_cluster_dns
+      schema:
+        openAPIV3Schema:
+          description: IP address of the cluster DNS service. Must be within the service CIDR.
+          type: string
+          format: ipv4
+          default: 10.43.0.10
+    - name: clusterDomain
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Cluster DNS
+          toboggan.md/label: Cluster Domain
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_cluster_domain
+      schema:
+        openAPIV3Schema:
+          description: The DNS domain of services and pods in the cluster.
+          type: string
+          default: cluster.local
+    - name: aceEnabled
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/label: Enable the authorized cluster endpoint
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_authorized_cluster_endpoint
+      schema:
+        openAPIV3Schema:
+          description: Lets kubectl reach the cluster API directly instead of through the Rancher server.
+          type: boolean
+          default: false
+    - name: aceFqdn
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/toggled-by: aceEnabled
+          toboggan.md/label: FQDN
+      schema:
+        openAPIV3Schema:
+          description: A FQDN which will resolve to the healthy control plane nodes of the cluster.
+          type: string
+    - name: aceCaCerts
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Networking
+          toboggan.md/group: Authorized Cluster Endpoint
+          toboggan.md/toggled-by: aceEnabled
+          toboggan.md/label: CA Certificates
+          toboggan.md/component: TemplateMultilineText
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          description: Certificates required for the client to successfully verify the validity of the certificate returned by the endpoint.
+          type: string
+
+    # Registries
+    - name: registryMirrors
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Registries
+          toboggan.md/label: Registry Mirrors
+          toboggan.md/item-order: hostname, endpoints, rewrites
+          toboggan.md/item-label: '{{item.hostname}}'
+          toboggan.md/docs: https://docs.rke2.io/install/private_registry#mirrors
+      schema:
+        openAPIV3Schema:
+          description: Pull images for a registry from other endpoints first, for example a pull-through cache. containerd tries the endpoints in order and falls back to the registry itself.
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+              - hostname
+              - endpoints
+            properties:
+              hostname:
+                type: string
+                description: The registry whose images are mirrored, for example docker.io. * mirrors every registry.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Registry Hostname
+              endpoints:
+                type: array
+                minItems: 1
+                description: Mirror URLs, tried in order, for example https://mirror.example.com/v2/dockerhub.
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Endpoints
+              rewrites:
+                type: array
+                maxItems: 10
+                description: Change image names before pulling from a mirror endpoint. Each pattern is a regular expression matched against the image name; the replacement may use $1 for the first group.
+                items:
+                  type: object
+                  required:
+                    - pattern
+                    - replacement
+                  properties:
+                    pattern:
+                      type: string
+                      description: For example ^rancher/(.*)
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Pattern
+                    replacement:
+                      type: string
+                      description: For example mirrored/rancher/$1
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Replacement
+                metadata:
+                  annotations:
+                    toboggan.md/label: Rewrite Rules
+                    toboggan.md/item-order: pattern, replacement
+                    toboggan.md/compact: 'true'
+                    toboggan.md/item-label: '{{#if item.pattern}}{{item.pattern}} to {{item.replacement}}{{/if}}'
+                    toboggan.md/docs: https://docs.rke2.io/install/private_registry#rewrites
+    - name: registryConfigs
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Registries
+          toboggan.md/label: Registry Authentication and TLS
+          toboggan.md/item-order: hostname, useAuth, authConfigSecretName, useClientCertificate, tlsSecretName, insecureSkipVerify
+          toboggan.md/item-label: '{{item.hostname}}'
+          toboggan.md/docs: https://docs.rke2.io/install/private_registry#configs
+      schema:
+        openAPIV3Schema:
+          description: Credentials and TLS settings for a registry or mirror endpoint host. The secrets are read from the fleet-default namespace.
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+              - hostname
+            properties:
+              hostname:
+                type: string
+                description: The registry or mirror host, with the port if it is not 443, for example mirror.example.com.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Hostname
+              useAuth:
+                type: boolean
+                description: Log in to the registry with a username and password from a secret.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Authenticate
+              authConfigSecretName:
+                type: string
+                description: A secret in fleet-default with username and password keys. Create it before the cluster, or machines cannot pull from this registry.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Authentication Secret
+                    toboggan.md/toggled-by: useAuth
+                    toboggan.md/highlight: warning
+              useClientCertificate:
+                type: boolean
+                description: Present a client certificate to the registry, for registries that require mutual TLS.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Use a client certificate
+              tlsSecretName:
+                type: string
+                description: A kubernetes.io/tls secret in fleet-default holding the client certificate and key.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Client Certificate Secret
+                    toboggan.md/toggled-by: useClientCertificate
+              insecureSkipVerify:
+                type: boolean
+                description: Accept any server certificate from this registry. Only for test registries with self-signed certificates.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Skip TLS verification
+
+    # Advanced
+    - name: agentEnvVars
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/label: Agent Environment Variables
+          toboggan.md/item-order: name, value
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_agent_environment_vars
+      schema:
+        openAPIV3Schema:
+          description: Environment variables set on the Rancher system agent and the RKE2 service on every machine, for example HTTP_PROXY and NO_PROXY.
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required:
+              - name
+            properties:
+              name:
+                type: string
+                description: Letters, numbers and underscores, not starting with a number.
+                pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Name
+              value:
+                type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Value
+    - name: etcdSnapshots
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: etcd Snapshots
+          toboggan.md/label: Automatic snapshots
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/reference-guides/cluster-configuration/rancher-server-configuration/rke2-cluster-configuration#_automatic_snapshots
+      schema:
+        openAPIV3Schema:
+          description: Take recurring etcd snapshots on every etcd machine, so the cluster can be restored from a snapshot. When off, only snapshots you take manually exist.
+          type: boolean
+          default: true
+    - name: etcdSnapshotCron
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: etcd Snapshots
+          toboggan.md/toggled-by: etcdSnapshots
+          toboggan.md/label: Schedule (cron)
+      schema:
+        openAPIV3Schema:
+          description: When snapshots are taken, as a five-field cron expression. The default is every 5 hours.
+          type: string
+          default: 0 */5 * * *
+    - name: etcdSnapshotRetention
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Advanced
+          toboggan.md/group: etcd Snapshots
+          toboggan.md/toggled-by: etcdSnapshots
+          toboggan.md/label: Snapshots Kept per Machine
+      schema:
+        openAPIV3Schema:
+          description: Older snapshots are deleted when a new one is taken.
+          type: integer
+          default: 5
+          minimum: 1
+
+    # Cluster Membership
+    - name: clustermembership
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster Membership
+          toboggan.md/component: TemplateClusterMembership
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          type: string
+
+    # CAPI Cluster Configuration: the AWSCluster
+    - name: region
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/component: TemplateAwsRegion
+          toboggan.md/highlight: warning
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/how-to-guides/advanced-user-guides/capi-infrastructure-providers#_capi_cluster_creation_steps
+      schema:
+        openAPIV3Schema:
+          description: The AWS region of the VPC and every machine. It cannot be changed after the cluster is created. The VPC, subnet, security group and AMI lists below are read from this region.
+          type: string
+          default: us-west-2
+    - name: sshKeyName
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/label: SSH Key Name
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/using-clusterawsadm-to-fulfill-prerequisites.html#ssh-key-pair
+      schema:
+        openAPIV3Schema:
+          description: The name of an EC2 key pair in the region, added to every machine. Leave empty to add no key. Rancher cannot open SSH sessions to CAPA machines.
+          type: string
+          default: ''
+    - name: additionalTags
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/label: Additional Tags
+      schema:
+        openAPIV3Schema:
+          description: Tags that CAPA adds to the AWS resources it manages, including every machine, in addition to its own tags.
+          type: object
+          additionalProperties:
+            type: string
+    - name: vpcCidrBlock
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Network
+          toboggan.md/label: VPC CIDR Block
+      schema:
+        openAPIV3Schema:
+          description: The CIDR block of the VPC that CAPA creates, divided between its subnets. Leave empty for 10.0.0.0/16. Not used with an existing VPC.
+          type: string
+          format: cidr
+          default: ''
+          example: 10.0.0.0/16
+    - name: enableIpv6
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Network
+          toboggan.md/label: Enable IPv6
+      schema:
+        openAPIV3Schema:
+          description: Adds an Amazon-provided IPv6 CIDR block to the VPC that CAPA creates. An existing VPC and its subnets must already have IPv6 CIDR blocks.
+          type: boolean
+          default: false
+    - name: useExistingVpc
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Existing VPC
+          toboggan.md/label: Use an existing VPC
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/bring-your-own-aws-infrastructure.html#consuming-existing-aws-infrastructure
+      schema:
+        openAPIV3Schema:
+          description: Use an existing VPC and subnets instead of letting CAPA create them. The subnets need NAT gateways for internet access. CAPA still creates the security groups and the control plane load balancer, unless a security group is overridden.
+          type: boolean
+          default: false
+    - name: vpcId
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Existing VPC
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaVpc
+          toboggan.md/label: VPC
+      schema:
+        openAPIV3Schema:
+          description: The VPC cannot be changed after the cluster is created. The subnet and security group lists are filtered to this VPC.
+          type: string
+    - name: subnets
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Existing VPC
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaSubnets
+          toboggan.md/label: Subnets
+      schema:
+        openAPIV3Schema:
+          description: The subnets for the cluster's machines and load balancer. Select one private subnet per availability zone the machines should use.
+          type: array
+          minItems: 1
+          items:
+            type: string
+    - name: sgOverrideControlPlane
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Security Group Overrides
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaSecurityGroups
+          toboggan.md/label: Control Plane Security Group
+          toboggan.md/highlight: error
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/bring-your-own-aws-infrastructure.html#security-groups
+      schema:
+        openAPIV3Schema:
+          description: An existing security group replaces the one CAPA creates for that role, and CAPA adds no rules to it. It must already allow the API server (6443), the RKE2 supervisor (9345), etcd (2379-2380) and the container network ports, or the cluster never becomes ready.
+          type: string
+          default: ''
+    - name: sgOverrideNode
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Security Group Overrides
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaSecurityGroups
+          toboggan.md/label: Node Security Group
+      schema:
+        openAPIV3Schema:
+          description: Replaces the group CAPA creates for all machines. Must allow the RKE2 supervisor, etcd, kubelet (10250) and container network ports between machines.
+          type: string
+          default: ''
+    - name: sgOverrideApiServerLb
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Security Group Overrides
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaSecurityGroups
+          toboggan.md/label: API Server Load Balancer Security Group
+      schema:
+        openAPIV3Schema:
+          description: Replaces the group of the control plane load balancer. Must allow 6443 from Rancher and from every machine.
+          type: string
+          default: ''
+    - name: sgOverrideLb
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: CAPI Cluster Configuration
+          toboggan.md/group: Security Group Overrides
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaSecurityGroups
+          toboggan.md/label: Load Balancer Security Group
+      schema:
+        openAPIV3Schema:
+          description: Replaces the group that CAPA gives to load balancers of LoadBalancer services.
+          type: string
+          default: ''
+
+    # Network Security: AWSCluster ingress rules
+    - name: additionalControlPlaneIngressRules
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Network Security
+          toboggan.md/label: Additional Control Plane Ingress Rules
+          toboggan.md/item-order: description, protocol, fromPort, toPort, cidrBlocks, ipv6CidrBlocks, sourceSecurityGroupRoles, sourceSecurityGroupIds, natGatewaysIPsSource
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{#if item.description}}{{item.description}}{{else if item.fromPort}}{{item.protocol}} {{item.fromPort}}-{{item.toPort}}{{/if}}'
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/bring-your-own-aws-infrastructure.html#control-plane-ingress-rules
+      schema:
+        openAPIV3Schema:
+          description: Rules added to the control plane security group, in addition to CAPA's rules. Not applied when the control plane security group is overridden.
+          type: array
+          maxItems: 20
+          items: &ingressRule
+            type: object
+            required:
+              - protocol
+            properties:
+              description:
+                type: string
+                description: Shown in the AWS console and as this rule's title.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Description
+              protocol:
+                type: string
+                description: -1 is every protocol, 4 is IP in IP, 58 is ICMPv6 and 50 is ESP.
+                default: tcp
+                enum:
+                  - tcp
+                  - udp
+                  - icmp
+                  - '58'
+                  - '4'
+                  - '50'
+                  - '-1'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Protocol
+              fromPort:
+                type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: From Port
+              toPort:
+                type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: To Port
+              cidrBlocks:
+                type: array
+                description: IPv4 ranges allowed to connect. CIDR blocks cannot be combined with source security groups.
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: CIDR Blocks
+              ipv6CidrBlocks:
+                type: array
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: IPv6 CIDR Blocks
+              sourceSecurityGroupIds:
+                type: array
+                description: Existing security groups allowed to connect. Requires an existing VPC.
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Source Security Groups
+                    toboggan.md/component: TemplateCapaSecurityGroups
+                    toboggan.md/widest: 'true'
+              sourceSecurityGroupRoles:
+                type: array
+                description: Security groups that CAPA manages, by role, allowed to connect. Roles are controlplane, node, apiserver-lb, lb and bastion.
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Source Security Group Roles
+              natGatewaysIPsSource:
+                type: boolean
+                description: Allow connections from the public IPs of the cluster's NAT gateways.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Use NAT gateway IPs as the source
+    - name: additionalNodeIngressRules
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Network Security
+          toboggan.md/label: Additional Node Ingress Rules
+          toboggan.md/item-order: description, protocol, fromPort, toPort, cidrBlocks, ipv6CidrBlocks, sourceSecurityGroupRoles, sourceSecurityGroupIds, natGatewaysIPsSource
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{#if item.description}}{{item.description}}{{else if item.fromPort}}{{item.protocol}} {{item.fromPort}}-{{item.toPort}}{{/if}}'
+      schema:
+        openAPIV3Schema:
+          description: Rules added to the node security group, in addition to CAPA's rules. The RKE2 supervisor (TCP 9345) and etcd (TCP 2379-2380) rules are always added. Not applied when the node security group is overridden.
+          type: array
+          maxItems: 20
+          items: *ingressRule
+    - name: additionalCniIngressRules
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Network Security
+          toboggan.md/label: Additional CNI Ingress Rules
+          toboggan.md/item-order: description, protocol, fromPort, toPort
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{#if item.description}}{{item.description}}{{else if item.fromPort}}{{item.protocol}} {{item.fromPort}}-{{item.toPort}}{{/if}}'
+      schema:
+        openAPIV3Schema:
+          description: Rules added to both the node and control plane security groups, with those groups as the source. The rules the selected container network needs are always added.
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+              - protocol
+            properties:
+              description:
+                type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Description
+              protocol:
+                type: string
+                default: udp
+                enum:
+                  - tcp
+                  - udp
+                  - icmp
+                  - '58'
+                  - '4'
+                  - '50'
+                  - '-1'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Protocol
+              fromPort:
+                type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: From Port
+              toPort:
+                type: integer
+                minimum: -1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: To Port
+
+    # Machine Configuration: defaults for every pool's AWSMachineTemplate
+    - name: instanceType
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance
+          toboggan.md/component: TemplateAwsInstanceType
+      schema:
+        openAPIV3Schema:
+          description: The EC2 instance type of every machine. Pools can override it, for example larger workers than control plane machines.
+          type: string
+          default: t3.medium
+    - name: ami
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance
+          toboggan.md/component: TemplateCapaAmi
+          toboggan.md/label: Machine Image (AMI ID)
+          toboggan.md/docs: https://ranchermanager.docs.rancher.com/how-to-guides/advanced-user-guides/capi-infrastructure-providers#_capa
+      schema:
+        openAPIV3Schema:
+          description: The AMI must include cloud-init. The newest Ubuntu LTS AMI in the region is selected by default.
+          type: string
+    - name: iamInstanceProfile
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance
+          toboggan.md/label: IAM Instance Profile Name
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/using-clusterawsadm-to-fulfill-prerequisites.html#with-clusterawsadm
+      schema:
+        openAPIV3Schema:
+          description: Leave empty to use the profiles that clusterawsadm creates. Pools with the control plane role get control-plane.cluster-api-provider-aws.sigs.k8s.io, which the AWS cloud controller manager needs. Other pools get nodes.cluster-api-provider-aws.sigs.k8s.io.
+          type: string
+          default: ''
+    - name: httpTokens
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance Metadata and User Data
+          toboggan.md/label: Instance Metadata HTTP Tokens
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/instance-metadata.html#instance-metadata-service
+      schema:
+        openAPIV3Schema:
+          description: required accepts only instance metadata requests that use a session token (IMDSv2). optional also accepts requests without a token (IMDSv1).
+          type: string
+          default: required
+          enum:
+            - required
+            - optional
+    - name: httpPutResponseHopLimit
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance Metadata and User Data
+          toboggan.md/label: Instance Metadata Hop Limit
+      schema:
+        openAPIV3Schema:
+          description: How many network hops an instance metadata response may travel. 2 lets pods reach instance metadata with IMDSv2; 1 limits it to processes on the machine.
+          type: integer
+          default: 2
+          minimum: 1
+          maximum: 64
+    - name: skipSecretsManager
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Instance Metadata and User Data
+          toboggan.md/label: Skip AWS Secrets Manager
+          toboggan.md/docs: https://cluster-api-aws.sigs.k8s.io/topics/userdata-privacy.html#userdata-privacy
+      schema:
+        openAPIV3Schema:
+          description: Pass user data to machines directly instead of through AWS Secrets Manager. Rancher's user data needs this unless the AMI has the AWS CLI and a cloud-init data source for Secrets Manager.
+          type: boolean
+          default: true
+    - name: rootVolumeSize
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Volumes
+          toboggan.md/label: Root Disk Size (GiB)
+      schema:
+        openAPIV3Schema:
+          description: Must be at least 8 GiB and larger than the AMI snapshot.
+          type: integer
+          default: 32
+          minimum: 8
+    - name: rootVolumeType
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Volumes
+          toboggan.md/label: Root Volume Type
+      schema:
+        openAPIV3Schema:
+          description: The EBS volume type of the root disk.
+          type: string
+          default: gp3
+          enum:
+            - gp3
+            - gp2
+            - io2
+            - io1
+            - st1
+            - sc1
+            - standard
+    - name: nonRootVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Volumes
+          toboggan.md/label: Additional Volumes
+          toboggan.md/item-order: deviceName, size, type, iops, throughput, encrypted, encryptionKey
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{#if item.deviceName}}{{item.deviceName}}{{#if item.size}} ({{item.size}} GiB {{item.type}}){{/if}}{{/if}}'
+      schema:
+        openAPIV3Schema:
+          description: EBS volumes attached to every machine in addition to the root disk, for example for container images or local persistent volumes.
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required:
+              - deviceName
+              - size
+            properties:
+              deviceName:
+                type: string
+                description: For example /dev/sdb.
+                pattern: '^/dev/(sd[b-z]|xvd[b-z])$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Device Name
+              size:
+                type: integer
+                minimum: 1
+                metadata:
+                  annotations:
+                    toboggan.md/label: Size (GiB)
+              type:
+                type: string
+                default: gp3
+                enum:
+                  - gp3
+                  - gp2
+                  - io2
+                  - io1
+                  - st1
+                  - sc1
+                  - standard
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Type
+              iops:
+                type: integer
+                description: Provisioned IOPS, for gp3, io1 and io2 only. Leave empty for the volume type's baseline.
+                minimum: 100
+                metadata:
+                  annotations:
+                    toboggan.md/label: IOPS
+              throughput:
+                type: integer
+                description: Throughput in MiB/s, for gp3 only. Leave empty for 125.
+                minimum: 125
+                maximum: 2000
+                metadata:
+                  annotations:
+                    toboggan.md/label: Throughput (MiB/s)
+              encrypted:
+                type: boolean
+                description: Encrypt this volume with a KMS key.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Encrypt this volume
+              encryptionKey:
+                type: string
+                description: KMS key ID or ARN. Leave empty for the default AWS managed key for EBS.
+                metadata:
+                  annotations:
+                    toboggan.md/label: KMS Key
+                    toboggan.md/toggled-by: encrypted
+    - name: encryptRootVolume
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Root Volume Encryption
+          toboggan.md/label: Encrypt the root volume
+      schema:
+        openAPIV3Schema:
+          description: Encrypt the root disk of every machine with a KMS key. AWS encrypts the volume when the machine is created; existing machines are not changed.
+          type: boolean
+          default: false
+    - name: rootVolumeEncryptionKey
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Root Volume Encryption
+          toboggan.md/toggled-by: encryptRootVolume
+          toboggan.md/label: KMS Key
+          toboggan.md/highlight: warning
+      schema:
+        openAPIV3Schema:
+          description: KMS key ID or ARN in the cluster's region. Leave empty for the default AWS managed key for EBS. A customer managed key must allow the cloud credential's IAM user to create grants and generate data keys, or machines fail to launch.
+          type: string
+    - name: machineTags
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Tags and Security Groups
+          toboggan.md/label: Machine Tags
+      schema:
+        openAPIV3Schema:
+          description: Tags added to every machine's EC2 instance, in addition to the cluster's additional tags. A machine tag with the same key replaces the cluster tag.
+          type: object
+          additionalProperties:
+            type: string
+    - name: additionalSecurityGroups
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Machine Configuration
+          toboggan.md/group: Tags and Security Groups
+          toboggan.md/toggled-by: useExistingVpc
+          toboggan.md/component: TemplateCapaSecurityGroups
+          toboggan.md/label: Additional Security Groups
+      schema:
+        openAPIV3Schema:
+          description: Existing security groups attached to every machine, in addition to the groups CAPA manages.
+          type: array
+          items:
+            type: string

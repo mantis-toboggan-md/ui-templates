@@ -1,0 +1,251 @@
+# k3s-aws-simple 1.0.0-whatever: k3s-aws-simple.yaml (1.0.0) with every label and description rewritten
+# in the voice of an annoyed 1990s teenager. resources, patches, enum values and defaults are unchanged.
+# compare with: diff ../k3s-aws-simple.yaml k3s-aws-simple-1.0.0-whatever.yaml
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: k3s-aws-simple-1-0-0-whatever
+  namespace: default
+  annotations:
+    field.cattle.io/description: >-
+      Ugh. FINE. It's K3s on Amazon EC2, the exact same as 1.0.0 but with an attitude. You type a name, pick a
+      region, and say how big each machine pool is and what it does. That's it. That's the whole thing. It's not
+      rocket science, it's a cluster. Talk to the hand.
+spec:
+  series: k3s-aws-simple
+  version: 1.0.0-whatever
+  patches:
+    - path: 'metadata.name'
+      target: cluster
+      template: '{{variables.name}}'
+    - path: 'spec.kubernetesVersion'
+      target: cluster
+      template: '{{variables.k3sVersion}}'
+    - path: 'spec.cloudCredentialSecretName'
+      target: cluster
+      template: '{{variables.cloudCredential}}'
+
+    # machine config names only need to be unique, so they come from the pool position
+    - path: 'metadata.name'
+      target: machinePool
+      template: '{{variables.name}}-pool{{instance.index}}'
+    - path: 'region'
+      target: machinePool
+      template: '{{variables.region}}'
+    - path: 'instanceType'
+      target: machinePool
+      template: '{{#if (eq variables.size "large")}}t3a.xlarge{{else if (eq variables.size "medium")}}t3a.large{{else}}t3a.medium{{/if}}'
+    # the machine config stores the disk size as a string
+    - path: 'rootSize'
+      target: machinePool
+      template: '"{{#if (eq variables.size "large")}}80{{else if (eq variables.size "medium")}}40{{else}}20{{/if}}"'
+
+    # machine pools: cluster spec entries; runs after the machine config name patch
+    - iterate: machinePool
+      op: append
+      path: 'spec.rkeConfig.machinePools'
+      target: cluster
+      template: |-
+        name: pool{{iterate.index}}
+        etcdRole: {{iterate.overrides.etcdRole}}
+        controlPlaneRole: {{iterate.overrides.controlPlaneRole}}
+        workerRole: {{iterate.overrides.workerRole}}
+        hostnamePrefix: ''
+        labels: {}
+        quantity: 1
+        unhealthyNodeTimeout: 0m
+        machineConfigRef:
+          kind: Amazonec2Config
+          name: {{iterate.resource.metadata.name}}
+        drainBeforeDelete: true
+  resources:
+    - name: cluster
+      k8s-type: provisioning.cattle.io.cluster
+      max: 1
+      min: 1
+      required: true
+      template: |-
+        type: provisioning.cattle.io.cluster
+        kind: Cluster
+        apiVersion: provisioning.cattle.io/v1
+        metadata:
+          namespace: fleet-default
+          name: REPLACE_ME
+        spec:
+          rkeConfig:
+            chartValues: {}
+            upgradeStrategy:
+              controlPlaneConcurrency: '1'
+              controlPlaneDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+              workerConcurrency: '1'
+              workerDrainOptions:
+                deleteEmptyDirData: true
+                disableEviction: false
+                enabled: false
+                force: false
+                gracePeriod: -1
+                ignoreDaemonSets: true
+                skipWaitForDeleteTimeoutSeconds: 0
+                timeout: 120
+            dataDirectories:
+              systemAgent: ''
+              provisioning: ''
+              k8sDistro: ''
+            machineGlobalConfig:
+              disable-cloud-controller: false
+              disable-kube-proxy: false
+              disable-scheduler: false
+              etcd-expose-metrics: false
+              disable-apiserver: false
+              disable-controller-manager: false
+              disable-etcd: false
+              disable-network-policy: false
+              etcd-s3-bucket-lookup-type: auto
+              secrets-encryption: false
+              secrets-encryption-provider: aescbc
+            machineSelectorConfig:
+              - config:
+                  protect-kernel-defaults: false
+                  selinux: false
+                  docker: false
+            etcd:
+              disableSnapshots: false
+              s3: null
+              snapshotRetention: 5
+              snapshotScheduleCron: 0 */5 * * *
+            registries:
+              configs: {}
+              mirrors: {}
+          kubernetesVersion: REPLACE_ME
+          defaultPodSecurityAdmissionConfigurationTemplateName: ''
+          localClusterAuthEndpoint:
+            enabled: false
+          cloudCredentialSecretName: REPLACE_ME
+    # no vpcId or subnetId: the amazonec2 driver uses the region's default VPC and the default subnet of zone a
+    - name: machinePool
+      k8s-type: rke-machine-config.cattle.io.amazonec2config
+      min: 1
+      max: 9
+      required: true
+      variables:
+        - name: size
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/label: How Big, Like, Duh
+          schema:
+            openAPIV3Schema:
+              description: 'As if you need me to explain this. small is a t3a.medium, 2 vCPU, 4 GiB memory, 20 GB disk. medium is a t3a.large, 2 vCPU, 8 GiB, 40 GB. large is a t3a.xlarge, 4 vCPU, 16 GiB, 80 GB. Bigger costs more. Duh.'
+              type: string
+              default: small
+              enum:
+                - small
+                - medium
+                - large
+        - name: etcdRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles, Obviously
+              toboggan.md/label: etcd (the Memory Thing)
+          schema:
+            openAPIV3Schema:
+              description: It remembers the whole cluster so you don't have to. Use an odd number of etcd pools. Odd. Like, 1 or 3. Not 2. Never 2. Gag me with a spoon.
+              type: boolean
+              default: true
+        - name: controlPlaneRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles, Obviously
+              toboggan.md/label: Control Plane (the Boss)
+          schema:
+            openAPIV3Schema:
+              description: Runs the API server, the scheduler and the controller manager. Basically it tells everyone else what to do. Not that anyone listens.
+              type: boolean
+              default: true
+        - name: workerRole
+          required: true
+          metadata:
+            annotations:
+              toboggan.md/group: Roles, Obviously
+              toboggan.md/label: Worker (Does All the Work, Whatever)
+          schema:
+            openAPIV3Schema:
+              description: Runs your workloads. Somebody has to, and it is so not going to be me.
+              type: boolean
+              default: true
+      template: |-
+        kind: Amazonec2Config
+        apiVersion: rke-machine-config.cattle.io/v1
+        instanceType: t3a.medium
+        metadata:
+          annotations: {}
+          labels: {}
+          namespace: fleet-default
+        openPort: []
+        region: us-west-2
+        rootSize: '20'
+        securityGroup:
+          - rancher-nodes
+        securityGroupReadonly: false
+        zone: a
+        type: rke-machine-config.cattle.io.amazonec2config
+  resourceDefaults:
+    - name: machinePool
+    - name: cluster
+  variables:
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/label: Name Your Cluster, Genius
+      schema:
+        openAPIV3Schema:
+          description: Lowercase letters, numbers and hyphens. Make it something cool. Not "test". As if.
+          type: string
+    - name: k3sVersion
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/component: TemplateK3sVersion
+      schema:
+        openAPIV3Schema:
+          description: The newest K3s is already picked for you. You're welcome. Change it if you're totally into old stuff.
+          type: string
+    - name: cloudCredential
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/group: The Amazon Thing
+          toboggan.md/component: TemplateCloudCredentialAws
+          toboggan.md/widest: 'true'
+      schema:
+        openAPIV3Schema:
+          description: Your AWS keys, so Rancher can go buy machines with your money. Pick one or make one. Whatever.
+          type: string
+          default: ''
+    - name: region
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Cluster
+          toboggan.md/group: The Amazon Thing
+          toboggan.md/component: TemplateAwsRegion
+          toboggan.md/label: Where in the World, Duh
+      schema:
+        openAPIV3Schema:
+          description: Where AWS keeps your machines. Pick one close to you. It's not that deep.
+          type: string
+          default: us-west-2

@@ -9,7 +9,12 @@ import YamlEditor from '@shell/components/YamlEditor.vue';
 import ToggleSwitch from '@components/Form/ToggleSwitch/ToggleSwitch.vue';
 import ResourceVariable from '../components/Variables/ResourceVariable.vue';
 import { ANNOTATIONS } from '../labels-annotations.js';
+import { isObjectListSchema } from './object-list';
+import { isEmptyValue } from './validators';
 import { defineAsyncComponent } from 'vue';
+
+// ObjectList renders a Variable for each item field, and Variable imports this module
+const ObjectList = defineAsyncComponent(() => import('../components/Variables/ObjectList.vue'));
 
 export const VARIABLE_INPUT_NAMES = {
   TEXT:             'text-var',
@@ -18,6 +23,7 @@ export const VARIABLE_INPUT_NAMES = {
   MAP:              'keyvalue-var',
   MAP_YAML:         'keyvalue-yaml-var',
   ARRAY:            'arraylist-var',
+  OBJECT_LIST:      'objectlist-var',
   YAML:             'yamleditor-var',
   SEARCH_TYPE:      'resourcevariable-var',
   CUSTOM_COMPONENT: 'customcomponent-var'
@@ -25,6 +31,34 @@ export const VARIABLE_INPUT_NAMES = {
 
 // types that do not require an additional schema definition
 export const SIMPLE_TYPES = ['string', 'int', 'boolean'];
+
+export const toggledByNames = (def) => (def?.metadata?.annotations?.[ANNOTATIONS.TOGGLED_BY] || '').split(',').map((n) => n.trim()).filter((n) => !!n);
+
+// a required variable without a default needs input from the user
+// booleans always have a value: the form sets false when there is no default
+export const needsInput = (def) => {
+  const schema = def?.schema?.openAPIV3Schema || {};
+
+  return !!def?.required && isEmptyValue(schema.default) && schema.type !== 'boolean';
+};
+
+/**
+ * whether a nested section starts open
+ * values are the pre-filled values when the section is first shown, by name
+ * a variable hidden by a toggled-by switch that is off needs no input
+ * a switch without a value uses its default from all; a switch without a default is off
+ */
+export const needsInputIn = (definitions = [], values = {}, all = definitions) => {
+  const isOn = (name) => {
+    if (values[name] !== undefined) {
+      return !!values[name];
+    }
+
+    return !!all.find((d) => d.name === name)?.schema?.openAPIV3Schema?.default;
+  };
+
+  return definitions.some((def) => needsInput(def) && isEmptyValue(values[def.name]) && toggledByNames(def).every(isOn));
+};
 
 /**
  *
@@ -104,6 +138,8 @@ export const componentForType = (variable, all, ctx) => {
     case 'array':
       if (SIMPLE_TYPES.includes(schema?.items?.type) ) {
         out = { component: ArrayList, name: VARIABLE_INPUT_NAMES.ARRAY };
+      } else if (isObjectListSchema(schema)) {
+        out = { component: ObjectList, name: VARIABLE_INPUT_NAMES.OBJECT_LIST };
       } else {
         out = { component: YamlEditor, name: VARIABLE_INPUT_NAMES.YAML };
       }
