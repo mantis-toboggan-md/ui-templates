@@ -7,16 +7,20 @@ metadata:
   namespace: default
 spec:
   patches:
-    - path: 'metadata.generateName'
+    - name: 'cluster:metadata.generateName'
+      path: 'metadata.generateName'
       target: cluster
       template: 'c-{{variables.name}}'
-    - path: 'spec.displayName'
+    - name: 'cluster:spec.displayName'
+      path: 'spec.displayName'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'spec.eksConfig.displayName'
+    - name: 'cluster:spec.eksConfig.displayName'
+      path: 'spec.eksConfig.displayName'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'spec.eksConfig.amazonCredentialSecret'
+    - name: 'cluster:spec.eksConfig.amazonCredentialSecret'
+      path: 'spec.eksConfig.amazonCredentialSecret'
       target: cluster
       template: '{{variables.cloudCredential}}'
   resources:

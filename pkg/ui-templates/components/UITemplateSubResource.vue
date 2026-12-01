@@ -26,6 +26,13 @@ export default {
       default: ''
     },
 
+    // position of this instance in its resource list, used in form summary ids
+    //  
+    index: {
+      type:    Number,
+      default: 0
+    },
+
     overrides: {
       type:    Array,
       default: () => []
@@ -85,6 +92,7 @@ export default {
       :register-before-hook="registerBeforeHook"
       :register-after-hook="registerAfterHook"
       :resource-scope="resourceName"
+      :summary-scope="`${ resourceName }/${ index }/variables`"
       :value="resourceVariables"
       :uitemplate="selectedTemplate"
       :global-variables="globalVariables"
@@ -98,6 +106,7 @@ export default {
       :register-after-hook="registerAfterHook"
       :resource-scope="resourceName"
       :resource-override="resourceName"
+      :summary-scope="`${ resourceName }/${ index }/overrides`"
       :value="overrides"
       :uitemplate="selectedTemplate"
       :resource-configuration="resourceConfiguration"

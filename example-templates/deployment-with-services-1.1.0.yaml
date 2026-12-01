@@ -1,0 +1,1258 @@
+# deployment with any number of standard, init and sidecar containers, pod volumes, and services built from the
+# container ports the way the dashboard workload form builds them
+#  
+# one resource per service type; its `when` leaves the Service out unless a port uses that type
+# toggled-by follows switches, not select values, so each volume type is its own list
+#  
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: deployment-with-services-1-1-0
+  namespace: default
+  annotations:
+    field.cattle.io/description: >-
+      A Deployment with any number of standard, init and sidecar containers, each with environment variables, ports,
+      volume mounts and resource limits. Pod volumes can be temporary directories, ConfigMaps, Secrets, existing or new
+      persistent volume claims, host paths or NFS shares. Each port can be exposed through a ClusterIP, NodePort or
+      LoadBalancer Service.
+spec:
+  series: deployment-with-services
+  version: 1.1.0
+  resources:
+    - name: Deployment
+      k8s-type: apps.deployment
+      min: 1
+      max: 1
+      required: true
+      template: |-
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {}
+          template:
+            metadata:
+              labels: {}
+            spec:
+              containers: []
+    # one new claim per template: a resource cannot have one instance per list item
+    #  
+    - name: NewClaim
+      k8s-type: persistentvolumeclaim
+      min: 0
+      max: 1
+      required: false
+      when: '{{variables.createClaim}}'
+      template: |-
+        apiVersion: v1
+        kind: PersistentVolumeClaim
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+        spec:
+          accessModes: []
+          resources:
+            requests:
+              storage: REPLACE_ME
+    # services have no variables, so the form shows no section for them
+    # min 0 keeps the template off the Service list page; the instance comes from resourceDefaults
+    - name: ClusterIPService
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      when: '{{#each variables.containers}}{{#each this.ports}}{{#if this.serviceType}}true{{/if}}{{/each}}{{/each}}'
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: ClusterIP
+          selector: {}
+          ports: []
+    - name: NodePortService
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      when: '{{#each variables.containers}}{{#each this.ports}}{{#if (eq this.serviceType "NodePort")}}true{{/if}}{{/each}}{{/each}}'
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: NodePort
+          selector: {}
+          ports: []
+    - name: LoadBalancerService
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      when: '{{#each variables.containers}}{{#each this.ports}}{{#if (eq this.serviceType "LoadBalancer")}}true{{/if}}{{/each}}{{/each}}'
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: LoadBalancer
+          externalTrafficPolicy: Cluster
+          selector: {}
+          ports: []
+  resourceDefaults:
+    - name: Deployment
+    - name: NewClaim
+    - name: ClusterIPService
+    - name: NodePortService
+    - name: LoadBalancerService
+  variables:
+    # Deployment
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Name
+      schema:
+        openAPIV3Schema:
+          description: Lowercase letters, numbers and hyphens. Also the name of the ClusterIP Service and the start of the other Service names.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: namespace
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Namespace
+      schema:
+        openAPIV3Schema:
+          description: The namespace of the Deployment, its Services and the new claim. It must exist.
+          type: string
+          default: default
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: replicas
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Replicas
+      schema:
+        openAPIV3Schema:
+          description: The number of pods to run.
+          type: integer
+          default: 1
+          minimum: 0
+    - name: labels
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Labels
+      schema:
+        openAPIV3Schema:
+          description: Labels on the Deployment. The workload selector label is always added.
+          type: object
+          additionalProperties:
+            type: string
+
+    # Containers
+    # ConfigMaps, Secrets and claims are pickers (toboggan.md/type); patches read their .name
+    # the picker's namespace is not used: the objects must be in the Deployment's namespace
+    #  
+    - name: containers
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Containers
+          toboggan.md/label: Containers
+          toboggan.md/item-order: name, image, imagePullPolicy, containerType, command, args, env, envFromConfigMaps, envFromSecrets, ports, volumeMounts, cpuRequest, memoryRequest, cpuLimit, memoryLimit
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{#if item.name}}{{item.name}}{{#if item.image}} ({{item.image}}){{/if}}{{/if}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+      schema:
+        openAPIV3Schema:
+          description: >-
+            Standard containers run the workload. Init containers run to completion, in list order, before the
+            standard containers start. Sidecar containers start before the standard containers and keep running beside
+            them; they need Kubernetes 1.29 or later.
+          type: array
+          minItems: 1
+          maxItems: 10
+          default:
+            - name: app
+              image: nginx:1.27
+              imagePullPolicy: IfNotPresent
+              containerType: Standard
+              ports:
+                - name: http
+                  containerPort: 80
+                  protocol: TCP
+                  serviceType: ClusterIP
+          items:
+            type: object
+            required:
+              - name
+              - image
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Name
+              image:
+                type: string
+                description: Image name with an optional registry and tag.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Container Image
+              imagePullPolicy:
+                type: string
+                default: IfNotPresent
+                enum:
+                  - Always
+                  - IfNotPresent
+                  - Never
+                metadata:
+                  annotations:
+                    toboggan.md/label: Pull Policy
+              containerType:
+                type: string
+                default: Standard
+                enum:
+                  - Standard
+                  - Init
+                  - Sidecar
+                metadata:
+                  annotations:
+                    toboggan.md/label: Container Type
+              command:
+                type: array
+                description: Replaces the image's entrypoint, one argument per row.
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Command
+              args:
+                type: array
+                description: Replaces the image's default arguments, one argument per row.
+                items:
+                  type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Arguments
+              env:
+                type: array
+                description: Variables set in the container.
+                maxItems: 50
+                items:
+                  type: object
+                  required:
+                    - name
+                  properties:
+                    name:
+                      type: string
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Name
+                    value:
+                      type: string
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Value
+                metadata:
+                  annotations:
+                    toboggan.md/label: Environment Variables
+                    toboggan.md/item-order: name, value
+                    toboggan.md/compact: 'true'
+                    toboggan.md/item-label: '{{item.name}}'
+              envFromConfigMaps:
+                type: array
+                description: Every key of each ConfigMap becomes an environment variable. The ConfigMaps must be in the Deployment's namespace.
+                items:
+                  type: object
+                  required:
+                    - configMap
+                  properties:
+                    configMap:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                      metadata:
+                        annotations:
+                          toboggan.md/type: configmap
+                          toboggan.md/label: ConfigMap
+                    prefix:
+                      type: string
+                      description: Added to the start of every variable name.
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Prefix
+                metadata:
+                  annotations:
+                    toboggan.md/label: Environment from ConfigMaps
+                    toboggan.md/item-order: configMap, prefix
+                    toboggan.md/item-label: '{{item.configMap.name}}'
+              envFromSecrets:
+                type: array
+                description: Every key of each Secret becomes an environment variable. The Secrets must be in the Deployment's namespace.
+                items:
+                  type: object
+                  required:
+                    - secret
+                  properties:
+                    secret:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                      metadata:
+                        annotations:
+                          toboggan.md/type: secret
+                          toboggan.md/label: Secret
+                    prefix:
+                      type: string
+                      description: Added to the start of every variable name.
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Prefix
+                metadata:
+                  annotations:
+                    toboggan.md/label: Environment from Secrets
+                    toboggan.md/item-order: secret, prefix
+                    toboggan.md/item-label: '{{item.secret.name}}'
+              ports:
+                type: array
+                description: >-
+                  A port with a service type is added to the Service of that type, and every port with a service type
+                  is also added to the ClusterIP Service.
+                maxItems: 20
+                items:
+                  type: object
+                  required:
+                    - containerPort
+                    - protocol
+                  properties:
+                    name:
+                      type: string
+                      description: Leave empty to name the service port from the container port, protocol and listening port, for example 8080tcp30080.
+                      maxLength: 15
+                      pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Name
+                    containerPort:
+                      type: integer
+                      minimum: 1
+                      maximum: 65535
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Container Port
+                    protocol:
+                      type: string
+                      default: TCP
+                      enum:
+                        - TCP
+                        - UDP
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Protocol
+                    serviceType:
+                      type: string
+                      description: None creates no Service port.
+                      default: ''
+                      enum:
+                        - ''
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Service Type
+                    listeningPort:
+                      type: integer
+                      description: NodePort, the port on every node. LoadBalancer, the port of the load balancer. Leave empty for a node port chosen by Kubernetes or a load balancer port equal to the container port. Not used otherwise.
+                      minimum: 1
+                      maximum: 65535
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Listening Port
+                metadata:
+                  annotations:
+                    toboggan.md/label: Ports
+                    toboggan.md/item-order: name, containerPort, protocol, serviceType, listeningPort
+                    toboggan.md/compact: 'true'
+                    toboggan.md/item-label: '{{#if item.containerPort}}{{#if item.name}}{{item.name}}: {{/if}}{{item.containerPort}}/{{item.protocol}}{{#if item.serviceType}} ({{item.serviceType}}){{/if}}{{/if}}'
+                    toboggan.md/docs: https://kubernetes.io/docs/concepts/services-networking/service/
+              volumeMounts:
+                type: array
+                description: Where the volumes of the Storage section appear in this container.
+                items:
+                  type: object
+                  required:
+                    - volume
+                    - mountPath
+                  properties:
+                    volume:
+                      type: string
+                      description: The name of a volume in the Storage section.
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Volume
+                    mountPath:
+                      type: string
+                      pattern: '^/.*'
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Mount Point
+                    subPath:
+                      type: string
+                      description: Mount one file or directory of the volume instead of its root.
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Sub Path in Volume
+                    readOnly:
+                      type: boolean
+                      metadata:
+                        annotations:
+                          toboggan.md/label: Read Only
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Mounts
+                    toboggan.md/item-order: volume, mountPath, subPath, readOnly
+                    toboggan.md/compact: 'true'
+                    toboggan.md/item-label: '{{#if item.volume}}{{item.volume}}{{#if item.mountPath}} at {{item.mountPath}}{{/if}}{{/if}}'
+              cpuRequest:
+                type: string
+                description: CPU the scheduler reserves, for example 250m or 1.
+                pattern: '^[0-9]+(\.[0-9]+)?m?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: CPU Reservation
+              memoryRequest:
+                type: string
+                description: Memory the scheduler reserves, for example 128Mi.
+                pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Memory Reservation
+              cpuLimit:
+                type: string
+                description: The container is throttled above this CPU, for example 500m.
+                pattern: '^[0-9]+(\.[0-9]+)?m?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: CPU Limit
+              memoryLimit:
+                type: string
+                description: The container is stopped when it uses more memory than this, for example 256Mi.
+                pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Memory Limit
+
+    # Storage: volume names must be unique across every list; container mounts refer to them
+    #  
+    - name: emptyDirVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/label: Temporary Volumes
+          toboggan.md/item-order: name, inMemory, sizeLimit
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+      schema:
+        openAPIV3Schema:
+          description: Empty directories created with the pod and deleted with it. The containers of a pod can share files through them.
+          type: array
+          items:
+            type: object
+            required:
+              - name
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Name
+              inMemory:
+                type: boolean
+                description: Kept in RAM. Files count against the memory limit of the containers that write them.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Store in Memory
+              sizeLimit:
+                type: string
+                description: The pod is evicted when the volume grows past this size, for example 1Gi.
+                pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Size Limit
+
+    - name: configMapVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: ConfigMaps and Secrets
+          toboggan.md/label: ConfigMap Volumes
+          toboggan.md/item-order: name, configMap, defaultMode, optional
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/volumes/#configmap
+      schema:
+        openAPIV3Schema:
+          description: Each key of the ConfigMap becomes a file. The ConfigMap must be in the Deployment's namespace.
+          type: array
+          items:
+            type: object
+            required:
+              - name
+              - configMap
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Name
+              configMap:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                metadata:
+                  annotations:
+                    toboggan.md/type: configmap
+                    toboggan.md/label: ConfigMap
+              defaultMode:
+                type: string
+                description: Octal file permissions, for example 0644. Leave empty for 0644.
+                pattern: '^0?[0-7]{3}$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Default Mode
+              optional:
+                type: boolean
+                description: Start the pod even if the ConfigMap does not exist.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Optional
+    - name: secretVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: ConfigMaps and Secrets
+          toboggan.md/label: Secret Volumes
+          toboggan.md/item-order: name, secret, defaultMode, optional
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/volumes/#secret
+      schema:
+        openAPIV3Schema:
+          description: Each key of the Secret becomes a file. The Secret must be in the Deployment's namespace.
+          type: array
+          items:
+            type: object
+            required:
+              - name
+              - secret
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Name
+              secret:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                metadata:
+                  annotations:
+                    toboggan.md/type: secret
+                    toboggan.md/label: Secret
+              defaultMode:
+                type: string
+                description: Octal file permissions, for example 0400. Leave empty for 0644.
+                pattern: '^0?[0-7]{3}$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Default Mode
+              optional:
+                type: boolean
+                description: Start the pod even if the Secret does not exist.
+                metadata:
+                  annotations:
+                    toboggan.md/label: Optional
+
+    - name: claimVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Persistent Volume Claims
+          toboggan.md/label: Existing Claims
+          toboggan.md/item-order: name, claim, readOnly
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#claims-as-volumes
+      schema:
+        openAPIV3Schema:
+          description: Claims in the Deployment's namespace. With more than one replica, the claim's access mode must allow several nodes.
+          type: array
+          items:
+            type: object
+            required:
+              - name
+              - claim
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Name
+              claim:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                metadata:
+                  annotations:
+                    toboggan.md/type: persistentvolumeclaim
+                    toboggan.md/label: Persistent Volume Claim
+              readOnly:
+                type: boolean
+                metadata:
+                  annotations:
+                    toboggan.md/label: Read Only
+    - name: createClaim
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Persistent Volume Claims
+          toboggan.md/label: Create a Persistent Volume Claim
+      schema:
+        openAPIV3Schema:
+          description: >-
+            Creates a claim with the Deployment and adds it as a pod volume named after the claim. Deleting the
+            Deployment does not delete the claim.
+          type: boolean
+          default: false
+    - name: newClaimName
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Persistent Volume Claims
+          toboggan.md/label: Claim Name
+          toboggan.md/toggled-by: createClaim
+      schema:
+        openAPIV3Schema:
+          description: Also the volume name that container mounts refer to.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: newClaimStorageClass
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Persistent Volume Claims
+          toboggan.md/label: Storage Class
+          toboggan.md/toggled-by: createClaim
+          toboggan.md/type: storage.k8s.io.storageclass
+      schema:
+        openAPIV3Schema:
+          description: Leave empty to use the cluster's default storage class.
+          type: object
+          properties:
+            name:
+              type: string
+    - name: newClaimSize
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Persistent Volume Claims
+          toboggan.md/label: Capacity
+          toboggan.md/toggled-by: createClaim
+      schema:
+        openAPIV3Schema:
+          description: For example 10Gi. A saved claim can grow but not shrink.
+          type: string
+          default: 10Gi
+          pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+    - name: newClaimAccessMode
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Persistent Volume Claims
+          toboggan.md/label: Access Mode
+          toboggan.md/toggled-by: createClaim
+          toboggan.md/highlight: warning
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes
+      schema:
+        openAPIV3Schema:
+          description: >-
+            Cannot be changed after the claim is created. ReadWriteOnce mounts on one node, so replicas scheduled on
+            other nodes do not start. The storage class must support the mode.
+          type: string
+          default: ReadWriteOnce
+          enum:
+            - ReadWriteOnce
+            - ReadOnlyMany
+            - ReadWriteMany
+            - ReadWriteOncePod
+
+    - name: hostPathVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Node and Network Volumes
+          toboggan.md/label: Host Path Volumes
+          toboggan.md/item-order: name, path, type
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/volumes/#hostpath
+      schema:
+        openAPIV3Schema:
+          description: A file or directory of the node the pod runs on. Pods on different nodes see different files.
+          type: array
+          items:
+            type: object
+            required:
+              - name
+              - path
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Name
+              path:
+                type: string
+                pattern: '^/.*'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Path on the Node
+              type:
+                type: string
+                description: None mounts the path without checking it.
+                default: ''
+                enum:
+                  - ''
+                  - DirectoryOrCreate
+                  - Directory
+                  - FileOrCreate
+                  - File
+                  - Socket
+                  - CharDevice
+                  - BlockDevice
+                metadata:
+                  annotations:
+                    toboggan.md/label: The Path on the Node Must Be
+    - name: nfsVolumes
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Storage
+          toboggan.md/group: Node and Network Volumes
+          toboggan.md/label: NFS Volumes
+          toboggan.md/item-order: name, server, path, readOnly
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/storage/volumes/#nfs
+      schema:
+        openAPIV3Schema:
+          description: An NFS export mounted by the node. The nodes need an NFS client.
+          type: array
+          items:
+            type: object
+            required:
+              - name
+              - server
+              - path
+            properties:
+              name:
+                type: string
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Volume Name
+              server:
+                type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Server
+              path:
+                type: string
+                pattern: '^/.*'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Path
+              readOnly:
+                type: boolean
+                metadata:
+                  annotations:
+                    toboggan.md/label: Read Only
+  patches:
+    # Deployment
+    - name: 'Deployment:metadata.name'
+      path: 'metadata.name'
+      target: Deployment
+      template: '{{variables.name}}'
+    - name: 'Deployment:metadata.namespace'
+      path: 'metadata.namespace'
+      target: Deployment
+      template: '{{variables.namespace}}'
+    # same selector label as the dashboard workload form, so its ports tab finds these services
+    - name: 'Deployment:metadata.labels'
+      path: 'metadata.labels'
+      target: Deployment
+      template: |-
+        workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}
+        {{#each variables.labels}}
+        {{#unless (eq @key "workload.user.cattle.io/workloadselector")}}
+        {{{json @key}}}: {{{json this}}}
+        {{/unless}}
+        {{/each}}
+    - name: 'Deployment:spec.replicas'
+      path: 'spec.replicas'
+      target: Deployment
+      template: '{{variables.replicas}}'
+    - name: 'Deployment:spec.selector.matchLabels'
+      path: 'spec.selector.matchLabels'
+      target: Deployment
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'Deployment:spec.template.metadata.labels'
+      path: 'spec.template.metadata.labels'
+      target: Deployment
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    # an inline partial belongs to one template, so the initContainers patch repeats the container partial
+    #  
+    - name: 'Deployment:spec.template.spec.containers'
+      path: 'spec.template.spec.containers'
+      target: Deployment
+      template: |-
+        {{#*inline "container"}}
+        - name: {{{json name}}}
+          image: {{{json image}}}
+          imagePullPolicy: {{#if imagePullPolicy}}{{imagePullPolicy}}{{else}}IfNotPresent{{/if}}
+          {{#if command}}
+          command: {{{json command}}}
+          {{/if}}
+          {{#if args}}
+          args: {{{json args}}}
+          {{/if}}
+          {{#if env}}
+          env:
+          {{#each env}}
+            - name: {{{json name}}}
+              {{#if value}}
+              value: {{{json value}}}
+              {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if (or envFromConfigMaps envFromSecrets)}}
+          envFrom:
+          {{#each envFromConfigMaps}}
+          {{#if configMap.name}}
+            - configMapRef:
+                name: {{{json configMap.name}}}
+              {{#if prefix}}
+              prefix: {{{json prefix}}}
+              {{/if}}
+          {{/if}}
+          {{/each}}
+          {{#each envFromSecrets}}
+          {{#if secret.name}}
+            - secretRef:
+                name: {{{json secret.name}}}
+              {{#if prefix}}
+              prefix: {{{json prefix}}}
+              {{/if}}
+          {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if ports}}
+          ports:
+          {{#each ports}}
+            - containerPort: {{containerPort}}
+              protocol: {{#if protocol}}{{protocol}}{{else}}TCP{{/if}}
+              {{#if name}}
+              name: {{{json name}}}
+              {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if volumeMounts}}
+          volumeMounts:
+          {{#each volumeMounts}}
+            - name: {{{json volume}}}
+              mountPath: {{{json mountPath}}}
+              {{#if subPath}}
+              subPath: {{{json subPath}}}
+              {{/if}}
+              {{#if readOnly}}
+              readOnly: true
+              {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if (or cpuRequest memoryRequest cpuLimit memoryLimit)}}
+          resources:
+            {{#if (or cpuRequest memoryRequest)}}
+            requests:
+              {{#if cpuRequest}}
+              cpu: {{{json cpuRequest}}}
+              {{/if}}
+              {{#if memoryRequest}}
+              memory: {{{json memoryRequest}}}
+              {{/if}}
+            {{/if}}
+            {{#if (or cpuLimit memoryLimit)}}
+            limits:
+              {{#if cpuLimit}}
+              cpu: {{{json cpuLimit}}}
+              {{/if}}
+              {{#if memoryLimit}}
+              memory: {{{json memoryLimit}}}
+              {{/if}}
+            {{/if}}
+          {{/if}}
+        {{/inline}}
+        {{#each variables.containers}}
+        {{#unless (or (eq containerType "Init") (eq containerType "Sidecar"))}}
+        {{> container}}
+        {{/unless}}
+        {{/each}}
+    # a sidecar is an init container with restartPolicy Always; init and sidecar containers keep their list order
+    #  
+    - name: 'Deployment:spec.template.spec.initContainers'
+      path: 'spec.template.spec.initContainers'
+      target: Deployment
+      template: |-
+        {{#*inline "container"}}
+        - name: {{{json name}}}
+          image: {{{json image}}}
+          imagePullPolicy: {{#if imagePullPolicy}}{{imagePullPolicy}}{{else}}IfNotPresent{{/if}}
+          {{#if (eq containerType "Sidecar")}}
+          restartPolicy: Always
+          {{/if}}
+          {{#if command}}
+          command: {{{json command}}}
+          {{/if}}
+          {{#if args}}
+          args: {{{json args}}}
+          {{/if}}
+          {{#if env}}
+          env:
+          {{#each env}}
+            - name: {{{json name}}}
+              {{#if value}}
+              value: {{{json value}}}
+              {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if (or envFromConfigMaps envFromSecrets)}}
+          envFrom:
+          {{#each envFromConfigMaps}}
+          {{#if configMap.name}}
+            - configMapRef:
+                name: {{{json configMap.name}}}
+              {{#if prefix}}
+              prefix: {{{json prefix}}}
+              {{/if}}
+          {{/if}}
+          {{/each}}
+          {{#each envFromSecrets}}
+          {{#if secret.name}}
+            - secretRef:
+                name: {{{json secret.name}}}
+              {{#if prefix}}
+              prefix: {{{json prefix}}}
+              {{/if}}
+          {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if ports}}
+          ports:
+          {{#each ports}}
+            - containerPort: {{containerPort}}
+              protocol: {{#if protocol}}{{protocol}}{{else}}TCP{{/if}}
+              {{#if name}}
+              name: {{{json name}}}
+              {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if volumeMounts}}
+          volumeMounts:
+          {{#each volumeMounts}}
+            - name: {{{json volume}}}
+              mountPath: {{{json mountPath}}}
+              {{#if subPath}}
+              subPath: {{{json subPath}}}
+              {{/if}}
+              {{#if readOnly}}
+              readOnly: true
+              {{/if}}
+          {{/each}}
+          {{/if}}
+          {{#if (or cpuRequest memoryRequest cpuLimit memoryLimit)}}
+          resources:
+            {{#if (or cpuRequest memoryRequest)}}
+            requests:
+              {{#if cpuRequest}}
+              cpu: {{{json cpuRequest}}}
+              {{/if}}
+              {{#if memoryRequest}}
+              memory: {{{json memoryRequest}}}
+              {{/if}}
+            {{/if}}
+            {{#if (or cpuLimit memoryLimit)}}
+            limits:
+              {{#if cpuLimit}}
+              cpu: {{{json cpuLimit}}}
+              {{/if}}
+              {{#if memoryLimit}}
+              memory: {{{json memoryLimit}}}
+              {{/if}}
+            {{/if}}
+          {{/if}}
+        {{/inline}}
+        {{#each variables.containers}}
+        {{#if (or (eq containerType "Init") (eq containerType "Sidecar"))}}
+        {{> container}}
+        {{/if}}
+        {{/each}}
+    # the 0o prefix makes YAML read the typed mode as octal
+    #  
+    - name: 'Deployment:spec.template.spec.volumes'
+      path: 'spec.template.spec.volumes'
+      target: Deployment
+      template: |-
+        {{#each variables.emptyDirVolumes}}
+        - name: {{{json name}}}
+          emptyDir: { {{#if inMemory}}medium: Memory, {{/if}}{{#if sizeLimit}}sizeLimit: {{{json sizeLimit}}}{{/if}} }
+        {{/each}}
+        {{#each variables.configMapVolumes}}
+        - name: {{{json name}}}
+          configMap:
+            name: {{{json configMap.name}}}
+            {{#if defaultMode}}
+            defaultMode: 0o{{defaultMode}}
+            {{/if}}
+            {{#if optional}}
+            optional: true
+            {{/if}}
+        {{/each}}
+        {{#each variables.secretVolumes}}
+        - name: {{{json name}}}
+          secret:
+            secretName: {{{json secret.name}}}
+            {{#if defaultMode}}
+            defaultMode: 0o{{defaultMode}}
+            {{/if}}
+            {{#if optional}}
+            optional: true
+            {{/if}}
+        {{/each}}
+        {{#each variables.claimVolumes}}
+        - name: {{{json name}}}
+          persistentVolumeClaim:
+            claimName: {{{json claim.name}}}
+            {{#if readOnly}}
+            readOnly: true
+            {{/if}}
+        {{/each}}
+        {{#if variables.createClaim}}
+        - name: {{{json variables.newClaimName}}}
+          persistentVolumeClaim:
+            claimName: {{{json variables.newClaimName}}}
+        {{/if}}
+        {{#each variables.hostPathVolumes}}
+        - name: {{{json name}}}
+          hostPath:
+            path: {{{json path}}}
+            {{#if type}}
+            type: {{type}}
+            {{/if}}
+        {{/each}}
+        {{#each variables.nfsVolumes}}
+        - name: {{{json name}}}
+          nfs:
+            server: {{{json server}}}
+            path: {{{json path}}}
+            {{#if readOnly}}
+            readOnly: true
+            {{/if}}
+        {{/each}}
+
+    # NewClaim
+    - name: 'NewClaim:metadata.name'
+      path: 'metadata.name'
+      target: NewClaim
+      template: '{{variables.newClaimName}}'
+    - name: 'NewClaim:metadata.namespace'
+      path: 'metadata.namespace'
+      target: NewClaim
+      template: '{{variables.namespace}}'
+    - name: 'NewClaim:spec.accessModes'
+      path: 'spec.accessModes'
+      target: NewClaim
+      template: '[{{variables.newClaimAccessMode}}]'
+    - name: 'NewClaim:spec.resources.requests.storage'
+      path: 'spec.resources.requests.storage'
+      target: NewClaim
+      template: '{{{json variables.newClaimSize}}}'
+    - name: 'NewClaim:spec.storageClassName'
+      path: 'spec.storageClassName'
+      target: NewClaim
+      template: '{{#if variables.newClaimStorageClass.name}}{{{json variables.newClaimStorageClass.name}}}{{/if}}'
+
+    # Services: a patch has one target, so each service type has its own name and ports patches
+    - name: 'ClusterIPService:metadata.name'
+      path: 'metadata.name'
+      target: ClusterIPService
+      template: '{{variables.name}}'
+    - name: 'NodePortService:metadata.name'
+      path: 'metadata.name'
+      target: NodePortService
+      template: '{{variables.name}}-nodeport'
+    - name: 'LoadBalancerService:metadata.name'
+      path: 'metadata.name'
+      target: LoadBalancerService
+      template: '{{variables.name}}-loadbalancer'
+    - name: 'ClusterIPService:metadata.namespace'
+      path: 'metadata.namespace'
+      target: ClusterIPService
+      template: '{{variables.namespace}}'
+    - name: 'NodePortService:metadata.namespace'
+      path: 'metadata.namespace'
+      target: NodePortService
+      template: '{{variables.namespace}}'
+    - name: 'LoadBalancerService:metadata.namespace'
+      path: 'metadata.namespace'
+      target: LoadBalancerService
+      template: '{{variables.namespace}}'
+    - name: 'ClusterIPService:metadata.annotations'
+      path: 'metadata.annotations'
+      target: ClusterIPService
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'NodePortService:metadata.annotations'
+      path: 'metadata.annotations'
+      target: NodePortService
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'LoadBalancerService:metadata.annotations'
+      path: 'metadata.annotations'
+      target: LoadBalancerService
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'ClusterIPService:spec.selector'
+      path: 'spec.selector'
+      target: ClusterIPService
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'NodePortService:spec.selector'
+      path: 'spec.selector'
+      target: NodePortService
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'LoadBalancerService:spec.selector'
+      path: 'spec.selector'
+      target: LoadBalancerService
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    # an unnamed port is named containerPort, protocol and listening port, as the dashboard matches ports to services
+    # the ClusterIP Service gets every port with a service type, from every container
+    #  
+    - name: 'ClusterIPService:spec.ports'
+      path: 'spec.ports'
+      target: ClusterIPService
+      template: |-
+        {{#each variables.containers}}
+        {{#each this.ports}}
+        {{#if this.serviceType}}
+        - name: {{#if this.name}}{{{json this.name}}}{{else}}"{{this.containerPort}}{{#if (eq this.protocol "UDP")}}udp{{else}}tcp{{/if}}{{this.listeningPort}}"{{/if}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          port: {{this.containerPort}}
+          targetPort: {{this.containerPort}}
+        {{/if}}
+        {{/each}}
+        {{/each}}
+    - name: 'NodePortService:spec.ports'
+      path: 'spec.ports'
+      target: NodePortService
+      template: |-
+        {{#each variables.containers}}
+        {{#each this.ports}}
+        {{#if (eq this.serviceType "NodePort")}}
+        - name: {{#if this.name}}{{{json this.name}}}{{else}}"{{this.containerPort}}{{#if (eq this.protocol "UDP")}}udp{{else}}tcp{{/if}}{{this.listeningPort}}"{{/if}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          port: {{this.containerPort}}
+          targetPort: {{this.containerPort}}
+          {{#if this.listeningPort}}
+          nodePort: {{this.listeningPort}}
+          {{/if}}
+        {{/if}}
+        {{/each}}
+        {{/each}}
+    - name: 'LoadBalancerService:spec.ports'
+      path: 'spec.ports'
+      target: LoadBalancerService
+      template: |-
+        {{#each variables.containers}}
+        {{#each this.ports}}
+        {{#if (eq this.serviceType "LoadBalancer")}}
+        - name: {{#if this.name}}{{{json this.name}}}{{else}}"{{this.containerPort}}{{#if (eq this.protocol "UDP")}}udp{{else}}tcp{{/if}}{{this.listeningPort}}"{{/if}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          port: {{#if this.listeningPort}}{{this.listeningPort}}{{else}}{{this.containerPort}}{{/if}}
+          targetPort: {{this.containerPort}}
+        {{/if}}
+        {{/each}}
+        {{/each}}

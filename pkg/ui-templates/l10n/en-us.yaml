@@ -55,12 +55,26 @@ uitemplate:
   resource:
     add: Add {resource}
     remove: Remove {resource} {index}
+    clone: Copy {resource} {index}
   resourceName:
     machinePool: Machine Pool
+  arrayList:
+    clone: Copy row {index}
   objectList:
     add: Add item
     addTo: Add an item to {label}
     remove: Remove {item}
+    clone: Copy {item}
+  summary:
+    title: Summary
+    panelLabel: Form completion
+    completed: '{percent}% completed'
+    errors: '{count, plural, =1 {1 error detected} other {# errors detected}}'
+    changes: '{count, plural, =1 {1 change} other {# changes}}'
+    preview: Preview
+    includeOptional: Include optional variables
+    todo: '{count} more to go'
+    filled: '{count} filled in'
   footer:
     back: Back
     review: Review YAML
@@ -68,3 +82,99 @@ uitemplate:
     save: Save
     saveAsTemplate: Save as a new template
     saveAsVersion: Save as a new version
+  merge:
+    newVersion: New version
+    version: Version
+    name: Name
+    description: Description
+    defaultDescription: 'Merge of {ours} and {theirs}.'
+    versionRequired: Version is required.
+    nameRequired: Name is required.
+    inputs: Versions to merge
+    base: Common base
+    merge: Merge with
+    ours: 'Your version: {version}'
+    oursApply: '{version} with the values of {name}'
+    prefer: On conflict use
+    preferOurs: Yours
+    preferTheirs: Theirs
+    showUnchanged: Show unchanged
+    summary: '{conflicts} conflicts, {changed} changed, {unchanged} unchanged'
+    noChanges: No changes.
+    section:
+      variables: Variables
+      resources: Resources
+      patches: Patches
+      resourceDefaults: Resource defaults
+    source:
+      base: Base
+      ours: Yours
+      theirs: Theirs
+    part:
+      definition: Definition
+      default: Default
+    badge:
+      ours: 'Yours: {category}'
+      theirs: 'Theirs: {category}'
+      conflict: Conflict
+      edited: Edited
+    category:
+      added: added
+      removed: removed
+      default-added: new default
+      default-removed: default removed
+      default-changed: default changed
+      validation: validation
+      presentation: label or help
+      template: template
+      path: path
+      target: target
+      op: op
+      iterate: iterate
+      min: min
+      max: max
+      when: when
+      k8s-type: type
+      overrides: overrides
+      required: required
+      changed: changed
+      other: other
+    resultAbsent: Not in the new version
+    compare: Compare
+    compareBaseResult: Base and result
+    compareBaseOurs: Base and yours
+    compareBaseTheirs: Base and theirs
+    compareOursTheirs: Yours and theirs
+    applyEdit: Apply edit
+    discardEdit: Discard edit
+    yamlError: 'The YAML could not be read: {error}'
+    keyChanged: The name cannot be changed here.
+    preview: Preview
+    previewUnavailable: The preview could not be shown.
+    readBy: Read by
+    reads: Reads
+    moveUp: Move up
+    moveDown: Move down
+    warnings: Changes made to the new version
+    droppedDefault: 'The default of {name} was removed: {error}'
+    droppedResourceDefault: 'A {resource} default was removed: {error}'
+    unknownResource: 'The new version has no resource {resource}.'
+    unknownVariable: '{name} is not a variable of {resource}.'
+    unknownOverride: '{name} cannot be overridden on {resource}.'
+    dangling: '{type} {key} refers to {ref}, which the new version does not define.'
+    notInEnum: '"{key}" is not one of the allowed values.'
+    wrongType: '"{key}" is not of type {type}.'
+    save: Save version
+    saveAndReview: Create version and review changes
+    cancel: Cancel
+    updateApply: Update with merge
+    updateApplyDisabled: Select the version this resource was created with first.
+    createBanner: New templates are created from YAML, or with Save as template in a Create from Template form.
+    output:
+      title: Changes to the resources
+      new: will be created
+      changed: will be updated
+      unchanged: unchanged
+      kept: no longer produced; stays in the cluster
+      error: could not be read
+      loadError: 'Could not read {object}: {error}'

@@ -10,25 +10,32 @@ spec:
   version: 1.0.0
   patches:
     # cluster: basics
-    - path: 'metadata.name'
+    - name: 'cluster:metadata.name'
+      path: 'metadata.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'spec.kubernetesVersion'
+    - name: 'cluster:spec.kubernetesVersion'
+      path: 'spec.kubernetesVersion'
       target: cluster
       template: '{{variables.k3sVersion}}'
-    - path: 'spec.cloudCredentialSecretName'
+    - name: 'cluster:spec.cloudCredentialSecretName'
+      path: 'spec.cloudCredentialSecretName'
       target: cluster
       template: '{{variables.cloudCredential}}'
-    - path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+    - name: 'cluster:spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+      path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
       target: cluster
       template: '{{{json variables.psaTemplate}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.secrets-encryption'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.secrets-encryption'
+      path: 'spec.rkeConfig.machineGlobalConfig.secrets-encryption'
       target: cluster
       template: '{{variables.secretsEncryption}}'
-    - path: 'spec.enableNetworkPolicy'
+    - name: 'cluster:spec.enableNetworkPolicy'
+      path: 'spec.enableNetworkPolicy'
       target: cluster
       template: '{{variables.enableNetworkPolicy}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.disable'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.disable'
+      path: 'spec.rkeConfig.machineGlobalConfig.disable'
       target: cluster
       template: |-
         {{#unless variables.coredns}}
@@ -48,84 +55,109 @@ spec:
         {{/unless}}
 
     # cluster: networking
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
       target: cluster
       template: '{{{json variables.clusterCidr}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.service-cidr'
+      path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
       target: cluster
       template: '{{{json variables.serviceCidr}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-dns'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
       target: cluster
       template: '{{{json variables.clusterDns}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-domain'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
       target: cluster
       template: '{{{json variables.clusterDomain}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+      path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
       target: cluster
       template: '{{{json variables.nodePortRange}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.tls-san'
+      path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
       target: cluster
       template: '{{#if variables.tlsSan}}{{{json variables.tlsSan}}}{{/if}}'
-    - path: 'spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
+    - name: 'cluster:spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
+      path: 'spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
       target: cluster
       template: '{{#if variables.truncateHostnames}}15{{/if}}'
-    - path: 'spec.localClusterAuthEndpoint.enabled'
+    - name: 'cluster:spec.localClusterAuthEndpoint.enabled'
+      path: 'spec.localClusterAuthEndpoint.enabled'
       target: cluster
       template: '{{variables.aceEnabled}}'
-    - path: 'spec.localClusterAuthEndpoint.fqdn'
+    - name: 'cluster:spec.localClusterAuthEndpoint.fqdn'
+      path: 'spec.localClusterAuthEndpoint.fqdn'
       target: cluster
       template: '{{#if variables.aceEnabled}}{{{json variables.aceFqdn}}}{{/if}}'
-    - path: 'spec.localClusterAuthEndpoint.caCerts'
+    - name: 'cluster:spec.localClusterAuthEndpoint.caCerts'
+      path: 'spec.localClusterAuthEndpoint.caCerts'
       target: cluster
       template: '{{#if variables.aceEnabled}}{{{json variables.aceCaCerts}}}{{/if}}'
-    - path: 'spec.rkeConfig.networking.stackPreference'
+    - name: 'cluster:spec.rkeConfig.networking.stackPreference'
+      path: 'spec.rkeConfig.networking.stackPreference'
       target: cluster
       template: '{{variables.stackPreference}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.flannel-ipv6-masq'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.flannel-ipv6-masq'
+      path: 'spec.rkeConfig.machineGlobalConfig.flannel-ipv6-masq'
       target: cluster
       template: '{{#if variables.flannelIpv6Masq}}true{{/if}}'
 
     # machine pools: amazonec2 machine config
-    - path: 'metadata.name'
+    - name: 'machinePool:metadata.name'
+      path: 'metadata.name'
       target: machinePool
       template: '{{variables.name}}-{{variables.poolName}}'
-    - path: 'region'
+    - name: 'machinePool:region'
+      path: 'region'
       target: machinePool
       template: '{{variables.region}}'
-    - path: 'zone'
+    - name: 'machinePool:zone'
+      path: 'zone'
       target: machinePool
       template: '{{variables.zone}}'
-    - path: 'vpcId'
+    - name: 'machinePool:vpcId'
+      path: 'vpcId'
       target: machinePool
       template: '{{{json variables.network.vpcId}}}'
-    - path: 'subnetId'
+    - name: 'machinePool:subnetId'
+      path: 'subnetId'
       target: machinePool
       template: '{{{json variables.network.subnetId}}}'
-    - path: 'instanceType'
+    - name: 'machinePool:instanceType'
+      path: 'instanceType'
       target: machinePool
       template: '{{variables.instanceType}}'
     # the machine config stores the disk size as a string
-    - path: 'rootSize'
+    - name: 'machinePool:rootSize'
+      path: 'rootSize'
       target: machinePool
       template: '"{{variables.rootSize}}"'
-    - path: 'iamInstanceProfile'
+    - name: 'machinePool:iamInstanceProfile'
+      path: 'iamInstanceProfile'
       target: machinePool
       template: '{{{json variables.iamInstanceProfile}}}'
-    - path: 'ipv6AddressCount'
+    - name: 'machinePool:ipv6AddressCount'
+      path: 'ipv6AddressCount'
       target: machinePool
       template: '{{#if variables.enableIpv6}}"{{variables.ipv6AddressCount}}"{{/if}}'
-    - path: 'ipv6AddressOnly'
+    - name: 'machinePool:ipv6AddressOnly'
+      path: 'ipv6AddressOnly'
       target: machinePool
       template: '{{#if variables.enableIpv6}}{{variables.ipv6AddressOnly}}{{/if}}'
-    - path: 'httpProtocolIpv6'
+    - name: 'machinePool:httpProtocolIpv6'
+      path: 'httpProtocolIpv6'
       target: machinePool
       template: '{{#if variables.enableIpv6}}{{#if variables.httpProtocolIpv6}}enabled{{else}}disabled{{/if}}{{/if}}'
-    - path: 'enablePrimaryIpv6'
+    - name: 'machinePool:enablePrimaryIpv6'
+      path: 'enablePrimaryIpv6'
       target: machinePool
       template: '{{#if variables.enableIpv6}}{{variables.enablePrimaryIpv6}}{{/if}}'
 
     # machine pools: cluster spec entries; runs after the machine config name patch
-    - iterate: machinePool
+    - name: 'cluster:spec.rkeConfig.machinePools@machinePool'
+      iterate: machinePool
       op: append
       path: 'spec.rkeConfig.machinePools'
       target: cluster

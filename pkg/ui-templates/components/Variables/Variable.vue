@@ -6,6 +6,7 @@ import YamlEditor from '@shell/components/YamlEditor';
 import { Banner } from '@components/Banner';
 import { RcSection } from '@components/RcSection';
 import { RcIcon } from '@components/RcIcon';
+import { RcButton } from '@components/RcButton';
 import { mapGetters } from 'vuex';
 import { isDefaultValue, isEmptyValue, variableErrors, variableRules } from '../../utils/validators';
 import {
@@ -21,7 +22,7 @@ export default {
   emits: ['validation-passed', 'update:value', 'error'],
 
   components: {
-    YamlEditor, VariableHighlight, Banner, RcSection, RcIcon
+    YamlEditor, VariableHighlight, Banner, RcSection, RcIcon, RcButton
   },
 
   props: {
@@ -101,6 +102,13 @@ export default {
     registerAfterHook: {
       type:    Function,
       default: () => {}
+    },
+
+    // scroll target for the form summary
+    //  
+    summaryId: {
+      type:    String,
+      default: ''
     }
 
   },
@@ -195,6 +203,10 @@ export default {
 
     isListComponent() {
       return this.componentForType?.name === VARIABLE_INPUT_NAMES.ARRAY || this.componentForType?.name === VARIABLE_INPUT_NAMES.MAP || this.componentForType?.name === VARIABLE_INPUT_NAMES.MAP_YAML;
+    },
+
+    isMapComponent() {
+      return this.componentForType?.name === VARIABLE_INPUT_NAMES.MAP || this.componentForType?.name === VARIABLE_INPUT_NAMES.MAP_YAML;
     },
 
     isYamlComponent() {
@@ -318,6 +330,9 @@ export default {
       if (this.isListComponent) {
         out.useRcButton = true;
         out.addIcon = 'icon-plus';
+      }
+      if (this.componentForType.name === VARIABLE_INPUT_NAMES.ARRAY) {
+        out.maxItems = this.schema.maxItems;
       }
 
       return out;
@@ -450,6 +465,7 @@ export default {
     v-if="componentForType"
     v-show="toggled"
     :class="[componentForType.name, { 'compact-wide': compact && isFullWidth }]"
+    :data-summary-id="summaryId || undefined"
   >
     <!-- one element each above and below the input, so a compact object list can place them in their own grid rows -->
     <!-- warning and error banners stay above the input, so they are read before the input is used -->
@@ -534,6 +550,23 @@ export default {
             :value="yamlPlaceholder || row"
             @update:value="e=>setYamlMapValue(e, row, queueUpdate)"
           />
+        </template>
+        <template
+          v-if="isMapComponent"
+          #removeButton="{ remove, i }"
+        >
+          <RcButton
+            variant="link"
+            size="medium"
+            :aria-label="t('generic.ariaLabel.keyValueRemove', { index: i + 1 })"
+            :data-testid="`template-key-value-remove-${ i }`"
+            @click="remove(i)"
+          >
+            <RcIcon
+              type="trash"
+              size="medium"
+            />
+          </RcButton>
         </template>
       </component>
     </component>

@@ -14,6 +14,9 @@ spec:
           properties:
             spec:
               type: object
+              x-kubernetes-validations:
+                - rule: self == oldSelf
+                  message: The spec of a template cannot be changed. Save a new version instead.
               properties:
                 series:
                   type: string
@@ -414,6 +417,12 @@ spec:
                         type: boolean
                       template:
                         type: string
+                      when:
+                        type: string
+                        description: |-
+                          Handlebars template rendered for each instance with the same values as a patch on that instance.
+                          The instance is left out of the manifest when the output is empty or "false".
+                          Instances that are left out are not patched, iterated or counted in instance.index.
                       variables:
                         type: array
                         items:
@@ -792,9 +801,18 @@ spec:
                           type: string
                 patches:
                   type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys:
+                    - name
                   items:
                     type: object
+                    required:
+                      - name
                     properties:
+                      name:
+                        type: string
+                        minLength: 1
+                        description: Identifies the patch across the versions of a series. Unique within a template.
                       op:
                         type: string
                         enum:

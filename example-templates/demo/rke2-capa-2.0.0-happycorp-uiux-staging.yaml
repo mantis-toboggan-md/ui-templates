@@ -19,31 +19,40 @@ spec:
   version: 2.0.0-happycorp-uiux-staging
   patches:
     # cluster: basics
-    - path: 'metadata.name'
+    - name: 'cluster:metadata.name'
+      path: 'metadata.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'metadata.annotations["field.cattle.io/description"]'
+    - name: 'cluster:metadata.annotations["field.cattle.io/description"]'
+      path: 'metadata.annotations["field.cattle.io/description"]'
       target: cluster
       template: '{{#if variables.description}}{{{json variables.description}}}{{/if}}'
-    - path: 'spec.kubernetesVersion'
+    - name: 'cluster:spec.kubernetesVersion'
+      path: 'spec.kubernetesVersion'
       target: cluster
       template: '{{variables.rke2Version}}'
-    - path: 'spec.cloudCredentialSecretName'
+    - name: 'cluster:spec.cloudCredentialSecretName'
+      path: 'spec.cloudCredentialSecretName'
       target: cluster
       template: '{{variables.cloudCredential}}'
-    - path: 'spec.rkeConfig.infrastructureRef.name'
+    - name: 'cluster:spec.rkeConfig.infrastructureRef.name'
+      path: 'spec.rkeConfig.infrastructureRef.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cni'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cni'
+      path: 'spec.rkeConfig.machineGlobalConfig.cni'
       target: cluster
       template: '{{variables.cni}}'
-    - path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+    - name: 'cluster:spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+      path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
       target: cluster
       template: '{{{json variables.psaTemplate}}}'
-    - path: 'spec.enableNetworkPolicy'
+    - name: 'cluster:spec.enableNetworkPolicy'
+      path: 'spec.enableNetworkPolicy'
       target: cluster
       template: '{{variables.enableNetworkPolicy}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.disable'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.disable'
+      path: 'spec.rkeConfig.machineGlobalConfig.disable'
       target: cluster
       template: |-
         {{#unless variables.coredns}}
@@ -52,45 +61,57 @@ spec:
         {{#unless variables.metricsServer}}
         - rke2-metrics-server
         {{/unless}}
-    - path: 'spec.rkeConfig.machineGlobalConfig.ingress-controller'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.ingress-controller'
+      path: 'spec.rkeConfig.machineGlobalConfig.ingress-controller'
       target: cluster
       template: '{{variables.ingressController}}'
 
     # cluster: networking
-    - path: 'spec.rkeConfig.networking.stackPreference'
+    - name: 'cluster:spec.rkeConfig.networking.stackPreference'
+      path: 'spec.rkeConfig.networking.stackPreference'
       target: cluster
       template: '{{variables.stackPreference}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.tls-san'
+      path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
       target: cluster
       template: '{{#if variables.tlsSan}}{{{json variables.tlsSan}}}{{/if}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
       target: cluster
       template: '{{{json variables.clusterCidr}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.service-cidr'
+      path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
       target: cluster
       template: '{{{json variables.serviceCidr}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+      path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
       target: cluster
       template: '{{{json variables.nodePortRange}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-dns'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
       target: cluster
       template: '{{{json variables.clusterDns}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-domain'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
       target: cluster
       template: '{{{json variables.clusterDomain}}}'
-    - path: 'spec.localClusterAuthEndpoint.enabled'
+    - name: 'cluster:spec.localClusterAuthEndpoint.enabled'
+      path: 'spec.localClusterAuthEndpoint.enabled'
       target: cluster
       template: '{{variables.aceEnabled}}'
-    - path: 'spec.localClusterAuthEndpoint.fqdn'
+    - name: 'cluster:spec.localClusterAuthEndpoint.fqdn'
+      path: 'spec.localClusterAuthEndpoint.fqdn'
       target: cluster
       template: '{{#if variables.aceEnabled}}{{{json variables.aceFqdn}}}{{/if}}'
-    - path: 'spec.localClusterAuthEndpoint.caCerts'
+    - name: 'cluster:spec.localClusterAuthEndpoint.caCerts'
+      path: 'spec.localClusterAuthEndpoint.caCerts'
       target: cluster
       template: '{{#if variables.aceEnabled}}{{{json variables.aceCaCerts}}}{{/if}}'
 
     # cluster: registries
     # happycorp policy: docker.io is always pulled through the happycorp mirror
-    - path: 'spec.rkeConfig.registries.mirrors'
+    - name: 'cluster:spec.rkeConfig.registries.mirrors'
+      path: 'spec.rkeConfig.registries.mirrors'
       target: cluster
       template: |-
         docker.io:
@@ -109,7 +130,8 @@ spec:
         {{/each}}
     # useAuth and useClientCertificate only show fields in the form, so each field is written by name
     # happycorp policy: the mirror's credentials come from a secret the platform team maintains in fleet-default
-    - path: 'spec.rkeConfig.registries.configs'
+    - name: 'cluster:spec.rkeConfig.registries.configs'
+      path: 'spec.rkeConfig.registries.configs'
       target: cluster
       template: |-
         registry-mirror.happycorp.example:
@@ -132,31 +154,39 @@ spec:
         {{/each}}
 
     # cluster: advanced
-    - path: 'spec.agentEnvVars'
+    - name: 'cluster:spec.agentEnvVars'
+      path: 'spec.agentEnvVars'
       target: cluster
       template: '{{#if variables.agentEnvVars}}{{{json variables.agentEnvVars}}}{{/if}}'
-    - path: 'spec.rkeConfig.etcd.disableSnapshots'
+    - name: 'cluster:spec.rkeConfig.etcd.disableSnapshots'
+      path: 'spec.rkeConfig.etcd.disableSnapshots'
       target: cluster
       template: '{{#if variables.etcdSnapshots}}false{{else}}true{{/if}}'
-    - path: 'spec.rkeConfig.etcd.snapshotScheduleCron'
+    - name: 'cluster:spec.rkeConfig.etcd.snapshotScheduleCron'
+      path: 'spec.rkeConfig.etcd.snapshotScheduleCron'
       target: cluster
       template: '{{#if variables.etcdSnapshots}}{{{json variables.etcdSnapshotCron}}}{{/if}}'
-    - path: 'spec.rkeConfig.etcd.snapshotRetention'
+    - name: 'cluster:spec.rkeConfig.etcd.snapshotRetention'
+      path: 'spec.rkeConfig.etcd.snapshotRetention'
       target: cluster
       template: '{{#if variables.etcdSnapshots}}{{variables.etcdSnapshotRetention}}{{/if}}'
 
     # AWSCluster
-    - path: 'metadata.name'
+    - name: 'awsCluster:metadata.name'
+      path: 'metadata.name'
       target: awsCluster
       template: '{{variables.name}}'
-    - path: 'spec.region'
+    - name: 'awsCluster:spec.region'
+      path: 'spec.region'
       target: awsCluster
       template: '{{variables.region}}'
-    - path: 'spec.identityRef.name'
+    - name: 'awsCluster:spec.identityRef.name'
+      path: 'spec.identityRef.name'
       target: awsCluster
       template: '{{{json variables.identity}}}'
     # happycorp policy: mandatory tags; a user tag with the same key would be a duplicate yaml key, so it is skipped
-    - path: 'spec.additionalTags'
+    - name: 'awsCluster:spec.additionalTags'
+      path: 'spec.additionalTags'
       target: awsCluster
       template: |-
         {{#each variables.additionalTags}}
@@ -175,23 +205,27 @@ spec:
         "happycorp:team": uiux
         "happycorp:environment": staging
     # happycorp policy: an existing vpc only
-    - path: 'spec.network.vpc'
+    - name: 'awsCluster:spec.network.vpc'
+      path: 'spec.network.vpc'
       target: awsCluster
       template: 'id: {{{json variables.vpcId}}}'
-    - path: 'spec.network.subnets'
+    - name: 'awsCluster:spec.network.subnets'
+      path: 'spec.network.subnets'
       target: awsCluster
       template: |-
         - id: subnet-0c41e8a92f7d3b015
         - id: subnet-07b2d6f4e19a8c350
         - id: subnet-0e9a5c3d826f1b47a
-    - path: 'spec.network.additionalControlPlaneIngressRules'
+    - name: 'awsCluster:spec.network.additionalControlPlaneIngressRules'
+      path: 'spec.network.additionalControlPlaneIngressRules'
       target: awsCluster
       template: |-
         {{#each variables.additionalControlPlaneIngressRules}}
         - {{{json this}}}
         {{/each}}
     # rke2 agents join through the supervisor port; etcd members talk to each other on 2379-2380
-    - path: 'spec.network.additionalNodeIngressRules'
+    - name: 'awsCluster:spec.network.additionalNodeIngressRules'
+      path: 'spec.network.additionalNodeIngressRules'
       target: awsCluster
       template: |-
         - {description: RKE2 supervisor API, protocol: tcp, fromPort: 9345, toPort: 9345, sourceSecurityGroupRoles: [controlplane, node]}
@@ -200,7 +234,8 @@ spec:
         - {{{json this}}}
         {{/each}}
     # the ports each container network needs between machines
-    - path: 'spec.network.cni.cniIngressRules'
+    - name: 'awsCluster:spec.network.cni.cniIngressRules'
+      path: 'spec.network.cni.cniIngressRules'
       target: awsCluster
       template: |-
         {{#if (eq variables.cni "calico")}}
@@ -237,41 +272,52 @@ spec:
         {{/each}}
 
     # machine pools: AWSMachineTemplate
-    - path: 'metadata.name'
+    - name: 'machinePool:metadata.name'
+      path: 'metadata.name'
       target: machinePool
       template: '{{variables.name}}-{{variables.poolName}}'
-    - path: 'spec.template.spec.instanceType'
+    - name: 'machinePool:spec.template.spec.instanceType'
+      path: 'spec.template.spec.instanceType'
       target: machinePool
       template: '{{variables.instanceType}}'
-    - path: 'spec.template.spec.ami.id'
+    - name: 'machinePool:spec.template.spec.ami.id'
+      path: 'spec.template.spec.ami.id'
       target: machinePool
       template: '{{{json variables.ami}}}'
     # clusterawsadm creates one instance profile for control plane machines and one for the others
-    - path: 'spec.template.spec.iamInstanceProfile'
+    - name: 'machinePool:spec.template.spec.iamInstanceProfile'
+      path: 'spec.template.spec.iamInstanceProfile'
       target: machinePool
       template: '{{#if variables.iamInstanceProfile}}{{{json variables.iamInstanceProfile}}}{{else if variables.controlPlaneRole}}control-plane.cluster-api-provider-aws.sigs.k8s.io{{else}}nodes.cluster-api-provider-aws.sigs.k8s.io{{/if}}'
-    - path: 'spec.template.spec.subnet'
+    - name: 'machinePool:spec.template.spec.subnet'
+      path: 'spec.template.spec.subnet'
       target: machinePool
       template: '{{#if variables.subnet}}id: {{{json variables.subnet}}}{{/if}}'
-    - path: 'spec.template.spec.marketType'
+    - name: 'machinePool:spec.template.spec.marketType'
+      path: 'spec.template.spec.marketType'
       target: machinePool
       template: '{{variables.marketType}}'
-    - path: 'spec.template.spec.spotMarketOptions'
+    - name: 'machinePool:spec.template.spec.spotMarketOptions'
+      path: 'spec.template.spec.spotMarketOptions'
       target: machinePool
       template: '{{#if (eq variables.marketType "Spot")}}{{#if variables.spotMaxPrice}}maxPrice: {{{json variables.spotMaxPrice}}}{{else}}{}{{/if}}{{/if}}'
     # CAPA targets the reservation for OnDemand and CapacityBlock; it rejects a reservation with Spot
-    - path: 'spec.template.spec.capacityReservationId'
+    - name: 'machinePool:spec.template.spec.capacityReservationId'
+      path: 'spec.template.spec.capacityReservationId'
       target: machinePool
       template: '{{#unless (eq variables.marketType "Spot")}}{{#if variables.capacityReservationId}}{{{json variables.capacityReservationId}}}{{/if}}{{/unless}}'
-    - path: 'spec.template.spec.rootVolume.size'
+    - name: 'machinePool:spec.template.spec.rootVolume.size'
+      path: 'spec.template.spec.rootVolume.size'
       target: machinePool
       template: '{{variables.rootVolumeSize}}'
     # happycorp policy: the replica of the happycorp multi-region key in the cluster's region
-    - path: 'spec.template.spec.rootVolume.encryptionKey'
+    - name: 'machinePool:spec.template.spec.rootVolume.encryptionKey'
+      path: 'spec.template.spec.rootVolume.encryptionKey'
       target: machinePool
       template: '{{#if (eq variables.region "us-west-2")}}arn:aws:kms:us-west-2:481203957716:key/mrk-5f0c2a9e7b3d4e1f8a6c0b2d9e4f7a13{{else}}arn:aws:kms:us-east-1:481203957716:key/mrk-5f0c2a9e7b3d4e1f8a6c0b2d9e4f7a13{{/if}}'
     # happycorp policy: every data volume encrypted with the happycorp key of the cluster's region
-    - path: 'spec.template.spec.nonRootVolumes'
+    - name: 'machinePool:spec.template.spec.nonRootVolumes'
+      path: 'spec.template.spec.nonRootVolumes'
       target: machinePool
       template: |-
         {{#each variables.nonRootVolumes}}
@@ -289,7 +335,8 @@ spec:
           encrypted: true
           encryptionKey: {{#if (eq ../variables.region "us-west-2")}}arn:aws:kms:us-west-2:481203957716:key/mrk-5f0c2a9e7b3d4e1f8a6c0b2d9e4f7a13{{else}}arn:aws:kms:us-east-1:481203957716:key/mrk-5f0c2a9e7b3d4e1f8a6c0b2d9e4f7a13{{/if}}
         {{/each}}
-    - path: 'spec.template.spec.additionalSecurityGroups'
+    - name: 'machinePool:spec.template.spec.additionalSecurityGroups'
+      path: 'spec.template.spec.additionalSecurityGroups'
       target: machinePool
       template: |-
         - id: sg-05d9c1e7a2b3f4680
@@ -299,7 +346,8 @@ spec:
         {{/unless}}
         {{/each}}
     # CAPA merges machine tags over the cluster's tags, so the happycorp keys are dropped here
-    - path: 'spec.template.spec.additionalTags'
+    - name: 'machinePool:spec.template.spec.additionalTags'
+      path: 'spec.template.spec.additionalTags'
       target: machinePool
       template: |-
         {{#each variables.machineTags}}
@@ -315,7 +363,8 @@ spec:
         {{/each}}
 
     # machine pools: cluster spec entries; runs after the machine template name patch
-    - iterate: machinePool
+    - name: 'cluster:spec.rkeConfig.machinePools@machinePool'
+      iterate: machinePool
       op: append
       path: 'spec.rkeConfig.machinePools'
       target: cluster

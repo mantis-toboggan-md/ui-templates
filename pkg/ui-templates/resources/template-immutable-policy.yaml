@@ -1,0 +1,23 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: toboggan-template-spec-immutable
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [toboggan.md]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [templates]
+  validations:
+    - expression: object.spec == oldObject.spec
+      message: The spec of a template cannot be changed. Save a new version instead.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: toboggan-template-spec-immutable
+spec:
+  policyName: toboggan-template-spec-immutable
+  validationActions: [Deny]

@@ -1,0 +1,584 @@
+# deployment with one container, and services built from its ports the way the dashboard workload form builds them
+# one resource per service type; its `when` leaves the Service out unless a port uses that type
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: deployment-with-services-1-0-0
+  namespace: default
+  annotations:
+    field.cattle.io/description: >-
+      A Deployment with one container, environment variables, resource requests and limits, and ports. Each port can be
+      exposed through a ClusterIP, NodePort or LoadBalancer Service.
+spec:
+  series: deployment-with-services
+  version: 1.0.0
+  resources:
+    - name: Deployment
+      k8s-type: apps.deployment
+      min: 1
+      max: 1
+      required: true
+      template: |-
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {}
+          template:
+            metadata:
+              labels: {}
+            spec:
+              containers:
+                - name: REPLACE_ME
+                  image: REPLACE_ME
+                  imagePullPolicy: Always
+    # services have no variables, so the form shows no section for them
+    # min 0 keeps the template off the Service list page; the instance comes from resourceDefaults
+    - name: ClusterIPService
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      when: '{{some variables.ports "serviceType"}}'
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: ClusterIP
+          selector: {}
+          ports: []
+    - name: NodePortService
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      when: '{{some variables.ports "serviceType" "NodePort"}}'
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: NodePort
+          selector: {}
+          ports: []
+    - name: LoadBalancerService
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      when: '{{some variables.ports "serviceType" "LoadBalancer"}}'
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: LoadBalancer
+          externalTrafficPolicy: Cluster
+          selector: {}
+          ports: []
+  resourceDefaults:
+    - name: Deployment
+    - name: ClusterIPService
+    - name: NodePortService
+    - name: LoadBalancerService
+  variables:
+    # Deployment
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Name
+      schema:
+        openAPIV3Schema:
+          description: Lowercase letters, numbers and hyphens. Also the name of the ClusterIP Service and the start of the other Service names.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: namespace
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Namespace
+      schema:
+        openAPIV3Schema:
+          description: The namespace of the Deployment and its Services. It must exist.
+          type: string
+          default: default
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: replicas
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Replicas
+      schema:
+        openAPIV3Schema:
+          description: The number of pods to run.
+          type: integer
+          default: 1
+          minimum: 0
+    - name: labels
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Labels
+      schema:
+        openAPIV3Schema:
+          description: Labels on the Deployment. The workload selector label is always added.
+          type: object
+          additionalProperties:
+            type: string
+
+    # Container
+    - name: containerName
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/label: Container Name
+      schema:
+        openAPIV3Schema:
+          description: Leave empty to use the Deployment name.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: image
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/label: Container Image
+      schema:
+        openAPIV3Schema:
+          description: Image name with an optional registry and tag.
+          type: string
+          example: nginx:1.27
+    - name: imagePullPolicy
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/label: Pull Policy
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+      schema:
+        openAPIV3Schema:
+          description: When the kubelet pulls the image. Always checks the registry on every pod start.
+          type: string
+          default: Always
+          enum:
+            - Always
+            - IfNotPresent
+            - Never
+    - name: envVars
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/group: Environment
+          toboggan.md/label: Environment Variables
+          toboggan.md/item-order: name, value
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{item.name}}'
+      schema:
+        openAPIV3Schema:
+          description: Variables set in the container.
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required:
+              - name
+            properties:
+              name:
+                type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Name
+              value:
+                type: string
+                metadata:
+                  annotations:
+                    toboggan.md/label: Value
+    - name: envFromConfigMaps
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/group: Environment
+          toboggan.md/label: Environment from ConfigMaps
+      schema:
+        openAPIV3Schema:
+          description: Every key of each ConfigMap becomes an environment variable. The ConfigMaps must be in the Deployment's namespace.
+          type: array
+          items:
+            type: string
+    - name: command
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/group: Command
+          toboggan.md/label: Command
+      schema:
+        openAPIV3Schema:
+          description: Replaces the image's entrypoint, one argument per row. Leave empty to use the entrypoint.
+          type: array
+          items:
+            type: string
+    - name: args
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/group: Command
+          toboggan.md/label: Arguments
+      schema:
+        openAPIV3Schema:
+          description: Replaces the image's default arguments, one argument per row.
+          type: array
+          items:
+            type: string
+
+    # Ports
+    - name: ports
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Ports
+          toboggan.md/label: Ports
+          toboggan.md/item-order: name, containerPort, protocol, serviceType, listeningPort
+          toboggan.md/compact: 'true'
+          toboggan.md/item-label: '{{#if item.containerPort}}{{#if item.name}}{{item.name}}: {{/if}}{{item.containerPort}}/{{item.protocol}}{{#if item.serviceType}} ({{item.serviceType}}){{/if}}{{/if}}'
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/services-networking/service/
+      schema:
+        openAPIV3Schema:
+          description: >-
+            Container ports. A port with a service type is added to the Service of that type, and every port with a
+            service type is also added to the ClusterIP Service.
+          type: array
+          maxItems: 20
+          default:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+              serviceType: ClusterIP
+          items:
+            type: object
+            required:
+              - containerPort
+              - protocol
+            properties:
+              name:
+                type: string
+                description: Leave empty to name the service port from the container port, protocol and listening port, for example 8080tcp30080.
+                maxLength: 15
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                metadata:
+                  annotations:
+                    toboggan.md/label: Name
+              containerPort:
+                type: integer
+                minimum: 1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: Container Port
+              protocol:
+                type: string
+                default: TCP
+                enum:
+                  - TCP
+                  - UDP
+                metadata:
+                  annotations:
+                    toboggan.md/label: Protocol
+              serviceType:
+                type: string
+                description: None creates no Service port.
+                default: ''
+                enum:
+                  - ''
+                  - ClusterIP
+                  - NodePort
+                  - LoadBalancer
+                metadata:
+                  annotations:
+                    toboggan.md/label: Service Type
+              listeningPort:
+                type: integer
+                description: NodePort, the port on every node. LoadBalancer, the port of the load balancer. Leave empty for a node port chosen by Kubernetes or a load balancer port equal to the container port. Not used otherwise.
+                minimum: 1
+                maximum: 65535
+                metadata:
+                  annotations:
+                    toboggan.md/label: Listening Port
+
+    # Resources
+    - name: cpuRequest
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Requests
+          toboggan.md/label: CPU Reservation
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+      schema:
+        openAPIV3Schema:
+          description: CPU the scheduler reserves for the container, for example 250m or 1.
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?m?$'
+    - name: memoryRequest
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Requests
+          toboggan.md/label: Memory Reservation
+      schema:
+        openAPIV3Schema:
+          description: Memory the scheduler reserves for the container, for example 128Mi.
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+    - name: cpuLimit
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Limits
+          toboggan.md/label: CPU Limit
+      schema:
+        openAPIV3Schema:
+          description: The container is throttled above this CPU, for example 500m.
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?m?$'
+    - name: memoryLimit
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Limits
+          toboggan.md/label: Memory Limit
+      schema:
+        openAPIV3Schema:
+          description: The container is stopped when it uses more memory than this, for example 256Mi.
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+  patches:
+    # Deployment
+    - name: 'Deployment:metadata.name'
+      path: 'metadata.name'
+      target: Deployment
+      template: '{{variables.name}}'
+    - name: 'Deployment:metadata.namespace'
+      path: 'metadata.namespace'
+      target: Deployment
+      template: '{{variables.namespace}}'
+    # same selector label as the dashboard workload form, so its ports tab finds these services
+    - name: 'Deployment:metadata.labels'
+      path: 'metadata.labels'
+      target: Deployment
+      template: |-
+        workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}
+        {{#each variables.labels}}
+        {{#unless (eq @key "workload.user.cattle.io/workloadselector")}}
+        {{{json @key}}}: {{{json this}}}
+        {{/unless}}
+        {{/each}}
+    - name: 'Deployment:spec.replicas'
+      path: 'spec.replicas'
+      target: Deployment
+      template: '{{variables.replicas}}'
+    - name: 'Deployment:spec.selector.matchLabels'
+      path: 'spec.selector.matchLabels'
+      target: Deployment
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'Deployment:spec.template.metadata.labels'
+      path: 'spec.template.metadata.labels'
+      target: Deployment
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'Deployment:spec.template.spec.containers.0.name'
+      path: 'spec.template.spec.containers.0.name'
+      target: Deployment
+      template: '{{#if variables.containerName}}{{variables.containerName}}{{else}}{{variables.name}}{{/if}}'
+    - name: 'Deployment:spec.template.spec.containers.0.image'
+      path: 'spec.template.spec.containers.0.image'
+      target: Deployment
+      template: '{{{json variables.image}}}'
+    - name: 'Deployment:spec.template.spec.containers.0.imagePullPolicy'
+      path: 'spec.template.spec.containers.0.imagePullPolicy'
+      target: Deployment
+      template: '{{variables.imagePullPolicy}}'
+    - name: 'Deployment:spec.template.spec.containers.0.command'
+      path: 'spec.template.spec.containers.0.command'
+      target: Deployment
+      template: '{{#if variables.command}}{{{json variables.command}}}{{/if}}'
+    - name: 'Deployment:spec.template.spec.containers.0.args'
+      path: 'spec.template.spec.containers.0.args'
+      target: Deployment
+      template: '{{#if variables.args}}{{{json variables.args}}}{{/if}}'
+    - name: 'Deployment:spec.template.spec.containers.0.env'
+      path: 'spec.template.spec.containers.0.env'
+      target: Deployment
+      template: |-
+        {{#each variables.envVars}}
+        - name: {{{json this.name}}}
+          {{#if this.value}}
+          value: {{{json this.value}}}
+          {{/if}}
+        {{/each}}
+    - name: 'Deployment:spec.template.spec.containers.0.envFrom'
+      path: 'spec.template.spec.containers.0.envFrom'
+      target: Deployment
+      template: |-
+        {{#each variables.envFromConfigMaps}}
+        {{#if this}}
+        - configMapRef:
+            name: {{{json this}}}
+        {{/if}}
+        {{/each}}
+    - name: 'Deployment:spec.template.spec.containers.0.ports'
+      path: 'spec.template.spec.containers.0.ports'
+      target: Deployment
+      template: |-
+        {{#each variables.ports}}
+        - containerPort: {{this.containerPort}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          {{#if this.name}}
+          name: {{{json this.name}}}
+          {{/if}}
+        {{/each}}
+    - name: 'Deployment:spec.template.spec.containers.0.resources.requests'
+      path: 'spec.template.spec.containers.0.resources.requests'
+      target: Deployment
+      template: |-
+        {{#if variables.cpuRequest}}
+        cpu: {{{json variables.cpuRequest}}}
+        {{/if}}
+        {{#if variables.memoryRequest}}
+        memory: {{{json variables.memoryRequest}}}
+        {{/if}}
+    - name: 'Deployment:spec.template.spec.containers.0.resources.limits'
+      path: 'spec.template.spec.containers.0.resources.limits'
+      target: Deployment
+      template: |-
+        {{#if variables.cpuLimit}}
+        cpu: {{{json variables.cpuLimit}}}
+        {{/if}}
+        {{#if variables.memoryLimit}}
+        memory: {{{json variables.memoryLimit}}}
+        {{/if}}
+
+    # Services: a patch has one target, so each service type has its own name and ports patches
+    - name: 'ClusterIPService:metadata.name'
+      path: 'metadata.name'
+      target: ClusterIPService
+      template: '{{variables.name}}'
+    - name: 'NodePortService:metadata.name'
+      path: 'metadata.name'
+      target: NodePortService
+      template: '{{variables.name}}-nodeport'
+    - name: 'LoadBalancerService:metadata.name'
+      path: 'metadata.name'
+      target: LoadBalancerService
+      template: '{{variables.name}}-loadbalancer'
+    - name: 'ClusterIPService:metadata.namespace'
+      path: 'metadata.namespace'
+      target: ClusterIPService
+      template: '{{variables.namespace}}'
+    - name: 'NodePortService:metadata.namespace'
+      path: 'metadata.namespace'
+      target: NodePortService
+      template: '{{variables.namespace}}'
+    - name: 'LoadBalancerService:metadata.namespace'
+      path: 'metadata.namespace'
+      target: LoadBalancerService
+      template: '{{variables.namespace}}'
+    - name: 'ClusterIPService:metadata.annotations'
+      path: 'metadata.annotations'
+      target: ClusterIPService
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'NodePortService:metadata.annotations'
+      path: 'metadata.annotations'
+      target: NodePortService
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'LoadBalancerService:metadata.annotations'
+      path: 'metadata.annotations'
+      target: LoadBalancerService
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'ClusterIPService:spec.selector'
+      path: 'spec.selector'
+      target: ClusterIPService
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'NodePortService:spec.selector'
+      path: 'spec.selector'
+      target: NodePortService
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'LoadBalancerService:spec.selector'
+      path: 'spec.selector'
+      target: LoadBalancerService
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    # an unnamed port is named containerPort, protocol and listening port, as the dashboard matches ports to services
+    # the ClusterIP Service gets every port with a service type
+    - name: 'ClusterIPService:spec.ports'
+      path: 'spec.ports'
+      target: ClusterIPService
+      template: |-
+        {{#each variables.ports}}
+        {{#if this.serviceType}}
+        - name: {{#if this.name}}{{{json this.name}}}{{else}}"{{this.containerPort}}{{#if (eq this.protocol "UDP")}}udp{{else}}tcp{{/if}}{{this.listeningPort}}"{{/if}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          port: {{this.containerPort}}
+          targetPort: {{this.containerPort}}
+        {{/if}}
+        {{/each}}
+    - name: 'NodePortService:spec.ports'
+      path: 'spec.ports'
+      target: NodePortService
+      template: |-
+        {{#each variables.ports}}
+        {{#if (eq this.serviceType "NodePort")}}
+        - name: {{#if this.name}}{{{json this.name}}}{{else}}"{{this.containerPort}}{{#if (eq this.protocol "UDP")}}udp{{else}}tcp{{/if}}{{this.listeningPort}}"{{/if}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          port: {{this.containerPort}}
+          targetPort: {{this.containerPort}}
+          {{#if this.listeningPort}}
+          nodePort: {{this.listeningPort}}
+          {{/if}}
+        {{/if}}
+        {{/each}}
+    - name: 'LoadBalancerService:spec.ports'
+      path: 'spec.ports'
+      target: LoadBalancerService
+      template: |-
+        {{#each variables.ports}}
+        {{#if (eq this.serviceType "LoadBalancer")}}
+        - name: {{#if this.name}}{{{json this.name}}}{{else}}"{{this.containerPort}}{{#if (eq this.protocol "UDP")}}udp{{else}}tcp{{/if}}{{this.listeningPort}}"{{/if}}
+          protocol: {{#if this.protocol}}{{this.protocol}}{{else}}TCP{{/if}}
+          port: {{#if this.listeningPort}}{{this.listeningPort}}{{else}}{{this.containerPort}}{{/if}}
+          targetPort: {{this.containerPort}}
+        {{/if}}
+        {{/each}}

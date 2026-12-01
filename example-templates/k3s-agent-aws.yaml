@@ -5,31 +5,40 @@ metadata:
   namespace: default
 spec:
   patches:
-    - path: 'metadata.name'
+    - name: 'cluster:metadata.name'
+      path: 'metadata.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'spec.kubernetesVersion'
+    - name: 'cluster:spec.kubernetesVersion'
+      path: 'spec.kubernetesVersion'
       target: cluster
       template: '{{variables.k3sVersion}}'
-    - path: 'spec.cloudCredentialSecretName'
+    - name: 'cluster:spec.cloudCredentialSecretName'
+      path: 'spec.cloudCredentialSecretName'
       target: cluster
       template: '{{variables.cloudCredential}}'
-    - path: 'metadata.name'
+    - name: 'agent:metadata.name'
+      path: 'metadata.name'
       target: agent
       template: '{{variables.name}}-{{variables.poolName}}'
-    - path: 'region'
+    - name: 'agent:region'
+      path: 'region'
       target: agent
       template: '{{variables.region}}'
-    - path: 'vpcId'
+    - name: 'agent:vpcId'
+      path: 'vpcId'
       target: agent
       template: '{{variables.network.vpcId}}'
-    - path: 'subnetId'
+    - name: 'agent:subnetId'
+      path: 'subnetId'
       target: agent
       template: '{{variables.network.subnetId}}'
-    - path: 'instanceType'
+    - name: 'agent:instanceType'
+      path: 'instanceType'
       target: agent
       template: '{{variables.instanceType}}'
-    - iterate: agent
+    - name: 'cluster:spec.rkeConfig.agents@agent'
+      iterate: agent
       op: append
       path: 'spec.rkeConfig.agents'
       target: cluster
@@ -46,22 +55,28 @@ spec:
           kind: Amazonec2Config
           name: {{iterate.resource.metadata.name}}
         drainBeforeDelete: true
-    - path: 'metadata.name'
+    - name: 'workerPool:metadata.name'
+      path: 'metadata.name'
       target: workerPool
       template: '{{variables.name}}-{{variables.poolName}}'
-    - path: 'region'
+    - name: 'workerPool:region'
+      path: 'region'
       target: workerPool
       template: '{{variables.region}}'
-    - path: 'vpcId'
+    - name: 'workerPool:vpcId'
+      path: 'vpcId'
       target: workerPool
       template: '{{variables.network.vpcId}}'
-    - path: 'subnetId'
+    - name: 'workerPool:subnetId'
+      path: 'subnetId'
       target: workerPool
       template: '{{variables.network.subnetId}}'
-    - path: 'instanceType'
+    - name: 'workerPool:instanceType'
+      path: 'instanceType'
       target: workerPool
       template: '{{variables.instanceType}}'
-    - iterate: workerPool
+    - name: 'cluster:spec.rkeConfig.workerPools@workerPool'
+      iterate: workerPool
       op: append
       path: 'spec.rkeConfig.workerPools'
       target: cluster

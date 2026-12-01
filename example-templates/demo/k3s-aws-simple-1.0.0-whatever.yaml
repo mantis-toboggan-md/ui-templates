@@ -15,33 +15,41 @@ spec:
   series: k3s-aws-simple
   version: 1.0.0-whatever
   patches:
-    - path: 'metadata.name'
+    - name: 'cluster:metadata.name'
+      path: 'metadata.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'spec.kubernetesVersion'
+    - name: 'cluster:spec.kubernetesVersion'
+      path: 'spec.kubernetesVersion'
       target: cluster
       template: '{{variables.k3sVersion}}'
-    - path: 'spec.cloudCredentialSecretName'
+    - name: 'cluster:spec.cloudCredentialSecretName'
+      path: 'spec.cloudCredentialSecretName'
       target: cluster
       template: '{{variables.cloudCredential}}'
 
     # machine config names only need to be unique, so they come from the pool position
-    - path: 'metadata.name'
+    - name: 'machinePool:metadata.name'
+      path: 'metadata.name'
       target: machinePool
       template: '{{variables.name}}-pool{{instance.index}}'
-    - path: 'region'
+    - name: 'machinePool:region'
+      path: 'region'
       target: machinePool
       template: '{{variables.region}}'
-    - path: 'instanceType'
+    - name: 'machinePool:instanceType'
+      path: 'instanceType'
       target: machinePool
       template: '{{#if (eq variables.size "large")}}t3a.xlarge{{else if (eq variables.size "medium")}}t3a.large{{else}}t3a.medium{{/if}}'
     # the machine config stores the disk size as a string
-    - path: 'rootSize'
+    - name: 'machinePool:rootSize'
+      path: 'rootSize'
       target: machinePool
       template: '"{{#if (eq variables.size "large")}}80{{else if (eq variables.size "medium")}}40{{else}}20{{/if}}"'
 
     # machine pools: cluster spec entries; runs after the machine config name patch
-    - iterate: machinePool
+    - name: 'cluster:spec.rkeConfig.machinePools@machinePool'
+      iterate: machinePool
       op: append
       path: 'spec.rkeConfig.machinePools'
       target: cluster

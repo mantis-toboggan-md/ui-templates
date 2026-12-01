@@ -40,7 +40,18 @@ The label `toboggan.md/default-version` marks a version as the default of its se
 #### Editing resources created from a template
 Resources created from a template are annotated with `toboggan.md/template` (the template's namespace/name) and `toboggan.md/template-values` (a ConfigMap). The ConfigMap holds the form values and is created next to the resource type the form was opened for, or the first namespaced resource, or in `default`. **Edit with Template** in a resource's action menu reopens the form with those values. Users need permission to create ConfigMaps in that namespace; without it the resources are still created, with a warning. Saving an edit updates the resources that exist and creates new ones; resources removed from the form are not deleted.
 
+#### Versions are immutable
+The `spec` of a template cannot be changed after it is created; the API server rejects the update. Labels and annotations stay editable, so the `toboggan.md/default-version` label can still be moved. **Edit** on a template opens the merge view, which saves the result as a new version. To change a template file that is already applied, delete the template and create it again.
+
+#### Merging versions
+**Edit** on a template opens a 3-way merge of versions of its series: **Yours** is the opened version, **Merge with** another version, and **Common base** the version both were made from. Base is prefilled from yours' `toboggan.md/merged-from` annotation, then `toboggan.md/derived-from`, then the version whose version string plus `-` starts yours' (`2.0.0` for `2.0.0-happycorp`). Variables, resource-scoped variables, resources, patches and resource defaults are matched by name and shown as rows. A change made on one side only is taken automatically; **On conflict use** decides the rows both sides changed differently, unless a row's source was picked by hand. A variable present in all three versions has separate picks for its definition and its default. An expanded row shows a preview, the patches that read the variable, a diff and a YAML editor for the row's item. Patches can be moved. A merged default that fails the merged schema is removed and listed as a warning. Saving creates a new version with `toboggan.md/derived-from` set to yours and `toboggan.md/merged-from` to the other version; **Save as a new version** sets `derived-from` only.
+
+#### Updating a resource to another version
+In **Edit with Template**, **Update with merge** next to the Version select opens the same merge, with the applied version as base, the applied version with this resource's form values as defaults as yours, and the series default as the version to merge with. It is enabled while the Version select shows the applied version. Saving creates the new version, loads its defaults into the form and shows the review with each generated object compared to the object in the cluster, reduced to the fields the template sets. Objects the applied version created that the new version does not are listed as kept. **Save** then updates the resources.
+
 #### Patch templates
+Every patch needs a `name`, unique within the template. Keep the same name for the same patch in every version of a series: the merge view matches patches across versions by name. The example templates use `<target>:<path>`, plus `@<iterate>` when the patch has `iterate`.
+
 Patch `template` values are [Handlebars](https://handlebarsjs.com/) templates. The result is parsed as YAML before it is set at `path`.
 
 | Value | Description |
@@ -50,10 +61,18 @@ Patch `template` values are [Handlebars](https://handlebarsjs.com/) templates. T
 | `instance.index` | The position of the patched resource among the resources of its name. Use it to give resources unique names without asking for one. |
 | `{{#if (eq a b)}}` | Helper: true when `a` and `b` are equal. Use it to map a select value to another output value. |
 | `{{{json value}}}` | Helper: writes the value as JSON, which is valid YAML. Use it for arrays, objects and multi-line strings. Use three braces so Handlebars does not escape the quotes. |
+| `(or a b ...)` | Helper: true when any argument is truthy. An empty array is false, as in `{{#if}}`. Use it to leave out a block when all its fields are empty. |
+| `(some list "key" value)` | Helper: true when an item of `list` has `key` equal to `value`. Without `value`, true when an item has a non-empty `key`. |
+
+#### Conditional resources
+A resource's `when` is a Handlebars template rendered for each of its instances with the same values as a patch. When the output is empty or `false` the instance is left out of the manifest, before any patch runs. A resource without `variables` or `overrides` has no form section, so `when` with `min: 0` and a `resourceDefaults` entry gives an object the form does not show, for example `when: '{{some variables.ports "serviceType" "NodePort"}}'`. Edit with Template does not delete an object that a changed value leaves out.
 
 #### Example templates
 | File | Description |
 | --- | --- |
 | `k3s-aws-simple.yaml` | K3s on Amazon EC2 with defaults. Asks for the cluster name, cloud credential, region, and for each machine pool a size and its roles. Machines use the region's default VPC. |
 | `k3s-aws-complex.yaml` | K3s on Amazon EC2 with the Basics and Networking options of the cluster form, and the basic options of the EC2 machine configuration. Instance type, root disk size and IAM instance profile can be overridden per machine pool. |
+| `deployment-with-services.yaml` | A Deployment with one container and ports. A ClusterIP, NodePort or LoadBalancer Service is created for the ports that use each type, with the names and port mapping of the dashboard workload form. |
+| `deployment-with-services-1.1.0.yaml` | Version 1.1.0 of the same series: any number of standard, init and sidecar containers, each with environment variables, environment from ConfigMaps and Secrets, ports, volume mounts and resources, and the pod volume types of the dashboard workload form. One new persistent volume claim can be created with the Deployment. |
+| `deployment-with-services-1.1.0-log-shipping.yaml` | 1.1.0 with a Fluent Bit sidecar that reads the log files of the standard containers from a shared directory and prints them or forwards them to Fluentd. The default nginx container writes its access and error logs there. Needs Kubernetes 1.29 or later. |
 | `rke2-capa.yaml` | RKE2 on AWS through Cluster API Provider AWS (CAPA), creating an `AWSCluster`, one `AWSMachineTemplate` per machine pool and the provisioning cluster. Needs Rancher Turtles with the AWS provider, and the capa extension for its `TemplateCapa*` components. |

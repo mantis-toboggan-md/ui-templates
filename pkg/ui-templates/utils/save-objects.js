@@ -3,11 +3,35 @@ import { SCHEMA } from '@shell/config/types';
 const isNotFound = (e) => e?._status === 404 || e?.status === 404;
 
 // the steve schema for an object's apiVersion and kind
-const schemaFor = (store, storeName, obj) => {
+export const schemaFor = (store, storeName, obj) => {
   const apiVersion = obj?.apiVersion || '';
   const group = apiVersion.includes('/') ? apiVersion.split('/')[0] : '';
 
   return store.getters[`${ storeName }/all`](SCHEMA).find((s) => s.attributes?.kind === obj?.kind && (s.attributes?.group || '') === group);
+};
+
+const objectUrl = (schema, obj) => {
+  const { namespace, name } = obj.metadata || {};
+
+  return `${ schema.links?.collection }/${ namespace ? `${ namespace }/${ name }` : name }`;
+};
+
+// the object as it is in the cluster, or null when it does not exist TODO nb review
+export const fetchExisting = async(store, storeName, obj) => {
+  const schema = schemaFor(store, storeName, obj);
+
+  if (!schema) {
+    throw new Error(`No schema found for ${ obj?.apiVersion } ${ obj?.kind }`);
+  }
+
+  try {
+    return await store.dispatch(`${ storeName }/request`, { url: objectUrl(schema, obj) });
+  } catch (e) {
+    if (isNotFound(e)) {
+      return null;
+    }
+    throw e;
+  }
 };
 
 /**

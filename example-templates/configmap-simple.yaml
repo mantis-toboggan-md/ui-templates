@@ -5,7 +5,8 @@ metadata:
   namespace: default
 spec:
   patches:
-    - path: 'metadata.generateName'
+    - name: 'configmap:metadata.generateName'
+      path: 'metadata.generateName'
       target: configmap
       template: '{{variables.name}}-lalala-weee-'
   resources:

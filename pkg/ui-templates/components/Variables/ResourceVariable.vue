@@ -70,7 +70,7 @@ export default {
         opt.namespaced = ns;
       }
       try {
-        this.resource = await this.$store.dispatch('management/findAll', { type: this.resourceType, opt });
+        this.resource = await this.$store.dispatch(`${ this.inStore }/findAll`, { type: this.resourceType, opt });
       } catch (err) {
         console.error(err);
       }
@@ -89,16 +89,22 @@ export default {
   },
 
   computed: {
-    ...mapGetters({ all: 'management/all', schemaFor: 'management/schemaFor' }),
+    ...mapGetters(['currentCluster']),
+
+    // inside a cluster the picker lists that cluster's resources; global pages use the local cluster
+    //  
+    inStore() {
+      return this.currentCluster ? 'cluster' : 'management';
+    },
 
     namespaced() {
-      const schema = this.schemaFor(this.resourceType);
+      const schema = this.$store.getters[`${ this.inStore }/schemaFor`](this.resourceType);
 
       return !!schema && schema?.attributes?.namespaced;
     },
 
     namespaces() {
-      return this.all(NAMESPACE);
+      return this.$store.getters[`${ this.inStore }/all`](NAMESPACE);
     },
 
     resourceNames() {

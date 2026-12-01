@@ -1,6 +1,7 @@
 <!-- eslint-disable @typescript-eslint/no-empty-function -->
 <script>
 import Handlebars from 'handlebars';
+import cloneDeep from 'lodash/cloneDeep';
 import { mapGetters } from 'vuex';
 import { RcButton } from '@components/RcButton';
 import { RcSection, RcSectionActions } from '@components/RcSection';
@@ -171,11 +172,25 @@ export default {
     },
 
     itemActions(item, idx) {
-      return [{
-        icon:      'trash',
-        ariaLabel: this.t('uitemplate.objectList.remove', { item: this.itemTitle(item, idx) }),
-        action:    () => this.remove(idx)
-      }];
+      const title = this.itemTitle(item, idx);
+      const actions = [];
+
+      if (this.canAdd) {
+        actions.push({
+          icon:      'copy',
+          ariaLabel: this.t('uitemplate.objectList.clone', { item: title }),
+          action:    () => this.clone(idx)
+        });
+      }
+      if (this.canRemove) {
+        actions.push({
+          icon:      'trash',
+          ariaLabel: this.t('uitemplate.objectList.remove', { item: title }),
+          action:    () => this.remove(idx)
+        });
+      }
+
+      return actions;
     },
 
     setField(idx, name, val) {
@@ -197,6 +212,19 @@ export default {
     add() {
       this.adding = true;
       this.$emit('update:value', [...this.items, defaultItem(this.schema.items)]);
+    },
+
+    // the items.length watcher only appends keys, so the copy's key is inserted here, before the emit
+    //  
+    clone(idx) {
+      const items = [...this.items];
+      const key = nextKey++;
+
+      items.splice(idx + 1, 0, cloneDeep(items[idx]));
+      this.keys.splice(idx + 1, 0, key);
+      this.openKeys.push(key);
+
+      this.$emit('update:value', items);
     },
 
     remove(idx) {
@@ -223,7 +251,7 @@ export default {
       :title="itemTitle(item, i)"
     >
       <template
-        v-if="!isView && canRemove"
+        v-if="!isView && (canRemove || canAdd)"
         #actions
       >
         <RcSectionActions :actions="itemActions(item, i)" />

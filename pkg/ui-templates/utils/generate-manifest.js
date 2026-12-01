@@ -11,6 +11,19 @@ Handlebars.registerHelper('eq', (a, b) => a === b);
 // JSON is valid YAML: arrays, objects and multi-line strings survive the yaml parse in constructPatchValue
 Handlebars.registerHelper('json', (value) => JSON.stringify(value === undefined ? null : value));
 
+// (or a b ...): true when any argument is truthy; an empty array is false, as in {{#if}}
+Handlebars.registerHelper('or', (...args) => args.slice(0, -1).some((a) => (isArray(a) ? !!a.length : !!a)));
+
+// (some list key value): true when an item of list has item[key] equal to value
+// (some list key): true when an item of list has a truthy item[key]
+// handlebars passes its options object as the last argument
+Handlebars.registerHelper('some', (...args) => {
+  const [list, key, ...value] = args.slice(0, -1);
+  const items = isArray(list) ? list : [];
+
+  return value.length ? items.some((item) => item?.[key] === value[0]) : items.some((item) => !!item?.[key]);
+});
+
 /**
  * Generate YAML manifest using template and variable configuration
  * variableConfiguration: array of {name, value} objects to apply globally
@@ -99,6 +112,30 @@ export const generateObjects = (store, uitemplate, variableConfiguration = [], r
       return patchedValue;
     }
   };
+
+  const resourceWhen = resources.reduce((all, r) => ({ ...all, [r.name]: r.when }), {});
+
+  // instances whose resource `when` renders empty or "false" are left out before any patch runs
+  // so iterate patches and instance.index see only the instances in the manifest
+  const isIncluded = (resourceName, r, idx) => {
+    const when = resourceWhen[resourceName];
+
+    if (!when) {
+      return true;
+    }
+    const overrides = setOverrides(r.overrides);
+    const overriddenNames = overrides.map((o) => o.name);
+    const relevantGlobalVariables = variableConfiguration.filter((v) => !overriddenNames.includes(v.name));
+    const rendered = `${ constructPatchValue({ template: when }, [...relevantGlobalVariables, ...overrides, ...(r.variables || [])], {}, { index: idx }) ?? '' }`.trim();
+
+    return rendered !== '' && rendered !== 'false';
+  };
+
+  requestedResources = Object.keys(requestedResources).reduce((all, resourceName) => {
+    all[resourceName] = requestedResources[resourceName].filter((r, idx) => isIncluded(resourceName, r, idx));
+
+    return all;
+  }, {});
 
   Object.keys(requestedResources).forEach( (resourceName) => {
     const defaultTemplate = resourceTemplatesJS[resourceName];

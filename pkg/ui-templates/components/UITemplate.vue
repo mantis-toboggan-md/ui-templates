@@ -15,18 +15,28 @@ import { Banner } from '@components/Banner';
 import jsyaml from 'js-yaml';
 import Variables from './Variables/index.vue';
 import UITemplateSubResource from './UITemplateSubResource.vue';
+import FormSummary from './FormSummary.vue';
+import TemplateMerge from './Merge/TemplateMerge.vue';
+import OutputDiff from './Merge/OutputDiff.vue';
+import { summaryEntries, summaryValues } from '../utils/form-summary';
 import { dumpObjects, generateObjects } from '../utils/generate-manifest';
-import { saveObjects } from '../utils/save-objects';
+import { fetchExisting, saveObjects } from '../utils/save-objects';
+import {
+  deepEqual, defaultValues, jsonClone, projectOnto, requestedResourcesFromDefaults, specWithDefaults
+} from '../utils/template-merge';
 import {
   defaultValuesRef, defaultVersion, parseValuesConfigMap, seriesOf, sortVersions, valuesConfigMap, versionLabel
 } from '../utils/template-series';
 import { markRaw, toRaw } from 'vue';
+import cloneDeep from 'lodash/cloneDeep';
 import { needsInputIn } from '../utils/template-variables';
 import { ANNOTATIONS } from '../labels-annotations.js';
 import { CONFIG_MAP } from '@shell/config/types';
 import { DESCRIPTION } from '@shell/config/labels-annotations';
 
 const TEMPLATE_TYPE = 'toboggan.md.template';
+
+let nextInstanceKey = 0;
 
 export default {
   name: 'UITemplate',
@@ -46,7 +56,10 @@ export default {
     RcSectionActions,
     RcCounterBadge,
     Banner,
-    UITemplateSubResource
+    UITemplateSubResource,
+    FormSummary,
+    TemplateMerge,
+    OutputDiff
   },
 
   props: {
@@ -97,17 +110,41 @@ export default {
       instanceOpen:         markRaw(new WeakMap()),
       // the same for each resource's top-level section, keyed by the resource definition
       resourceOpen:         markRaw(new WeakMap()),
+      instanceKeys:         markRaw(new WeakMap()),
       // values read from the configmap, applied when the template they were saved with is selected
       pendingValues:        null,
       // namespace and name of the configmap holding the form values
       valuesRef:            null,
       editValuesRef:        null,
+      // each field's value when it first received focus, by summary id; the form summary counts changes against it
+      // some inputs fill themselves in after loading, e.g. the cloud credential, so a snapshot taken on load would count those as changes
+      //
+      summaryBaseline:      {},
+      // the template and values the edited resources were created with TODO nb review
+      appliedTemplate:      null,
+      appliedValues:        null,
+      merging:              false,
+      mergeOursSpec:        null,
+      outputDiff:           null,
+      outputDiffLoading:    false,
     };
   },
 
   watch: {
+    manifest(neu) {
+      if (!neu) {
+        this.outputDiff = null;
+      }
+    },
+
     selectedTemplate(neu, old) {
       this.manifest = '';
+
+      // editing keeps the baseline of the saved values when another version is selected
+      //
+      if (!this.isEdit || !old) {
+        this.summaryBaseline = {};
+      }
 
       if (this.pendingValues) {
         this.configuredVariables = this.pendingValues.variables;
@@ -188,6 +225,10 @@ export default {
       }
     },
 
+    canUpdateApply() {
+      return !!this.appliedTemplate && this.selectedTemplate?.id === this.appliedTemplate.id;
+    },
+
     templateDescription() {
       return this.selectedTemplate?.metadata?.annotations?.[DESCRIPTION] || '';
     },
@@ -215,6 +256,32 @@ export default {
     allVariablesValid() {
       return this.globalVariablesValid && !Object.keys(this.resourceValid).find((k) => !this.resourceValid[k]);
     },
+
+    summary() {
+      if (!this.selectedTemplate) {
+        return [];
+      }
+      const withFallback = this.$store.getters['i18n/withFallback'];
+      const labels = {
+        section:  (name) => withFallback(`capi.variables.${ name }`, null, name),
+        variable: (def) => {
+          const label = def?.metadata?.annotations?.[ANNOTATIONS.LABEL] || def.name;
+
+          return withFallback(`capi.variables.${ label }`, null, label);
+        },
+        resource:  (resource) => this.resourceTitle(resource),
+        overrides: this.t('uitemplate.overrides.title'),
+      };
+
+      return summaryEntries({
+        template:  this.selectedTemplate,
+        variables: this.configuredVariables,
+        resources: this.requestedResources,
+        baseline:  this.summaryBaseline,
+        labels,
+        t:         (...args) => this.t(...args),
+      });
+    },
   },
 
   methods: {
@@ -237,6 +304,8 @@ export default {
         const [namespace, name] = valuesId.split('/');
 
         this.editValuesRef = { namespace, name };
+        this.appliedTemplate = template;
+        this.appliedValues = jsonClone(values);
         this.pendingValues = values;
         this.selectedTemplate = template;
       } catch (e) {
@@ -342,15 +411,87 @@ export default {
     },
 
     instanceActions(resource, idx) {
-      if (!this.canRemove(resource)) {
-        return [];
+      const labelArgs = { resource: this.resourceTitle(resource), index: idx + 1 };
+      const actions = [];
+
+      if (this.canAdd(resource)) {
+        actions.push({
+          icon:      'copy',
+          ariaLabel: this.t('uitemplate.resource.clone', labelArgs),
+          action:    () => this.cloneInstanceOfResource(resource.name, idx)
+        });
+      }
+      if (this.canRemove(resource)) {
+        actions.push({
+          icon:      'trash',
+          ariaLabel: this.t('uitemplate.resource.remove', labelArgs),
+          action:    () => this.removeInstanceOfResource(resource.name, idx)
+        });
       }
 
-      return [{
-        icon:      'trash',
-        ariaLabel: this.t('uitemplate.resource.remove', { resource: this.resourceTitle(resource), index: idx + 1 }),
-        action:    () => this.removeInstanceOfResource(resource.name, idx)
-      }];
+      return actions;
+    },
+
+    cloneInstanceOfResource(name, idx) {
+      const copy = cloneDeep(toRaw(this.requestedResources[name][idx]));
+
+      this.instanceOpen.set(copy, true);
+      this.requestedResources[name].splice(idx + 1, 0, copy);
+    },
+
+    // instances are keyed by object, not index, so inserting a copy does not move section state to the next instance
+    //
+    instanceKey(instance) {
+      const key = toRaw(instance);
+
+      if (!this.instanceKeys.has(key)) {
+        this.instanceKeys.set(key, nextInstanceKey++);
+      }
+
+      return this.instanceKeys.get(key);
+    },
+
+    // focus lands before a click or key changes the value, so the value read here is the one before the user's change
+    //
+    recordSummaryBaseline(e) {
+      const id = e.target?.closest?.('[data-summary-id]')?.dataset?.summaryId;
+
+      if (!id || Object.prototype.hasOwnProperty.call(this.summaryBaseline, id)) {
+        return;
+      }
+
+      this.summaryBaseline[id] = cloneDeep(summaryValues(this.selectedTemplate, this.configuredVariables, this.requestedResources)[id]);
+    },
+
+    // hidden optional variables are not rendered, so all fields are shown first
+    // the table of contents tree opens every section that contains the field
+    //
+    async scrollToEntry(id) {
+      if (this.hideOptional) {
+        this.hideOptional = false;
+        await this.$nextTick();
+      }
+
+      const el = this.$el.querySelector(`[data-summary-id="${ CSS.escape(id) }"]`);
+
+      if (!el) {
+        return;
+      }
+
+      const deepest = (entries = []) => {
+        const match = entries.find((e) => e.node?.contains?.(el));
+
+        return match ? (deepest(match.children) || match) : null;
+      };
+
+      deepest(this.$refs.cru?.accordions)?.scrollTo?.();
+      await this.$nextTick();
+
+      // RcSection scrolls its header into view with a smooth scroll that ends after this call, so the field is centred again when that scroll ends
+      //
+      el.scrollIntoView({ block: 'center' });
+      document.addEventListener('scrollend', () => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), { once: true, capture: true });
+      el.querySelector('input, textarea, [tabindex]:not([tabindex="-1"])')?.focus({ preventScroll: true });
     },
 
     setResourceValid(name, e) {
@@ -389,6 +530,72 @@ export default {
       }
     },
 
+    startMerge() {
+      this.mergeOursSpec = specWithDefaults(this.appliedTemplate.spec, jsonClone(this.configuredVariables), jsonClone(this.requestedResources));
+      this.merging = true;
+    },
+
+    // the form loads the defaults of the new version, which hold the merged values TODO nb review
+    // two ticks: the selectedTemplate watcher, then the variables form, apply the values TODO nb review
+    async mergeSaved(saved) {
+      this.pendingValues = { variables: defaultValues(saved.spec), resources: requestedResourcesFromDefaults(saved.spec) };
+      this.selectedTemplate = this.templates.find((t) => t.id === saved.id) || saved;
+      this.merging = false;
+      await this.$nextTick();
+      await this.$nextTick();
+      this.generate();
+      await this.computeOutputDiff();
+    },
+
+    // each new object against the live object, reduced to the keys the template sets TODO nb review
+    // objects the applied version made that the new version does not are kept in the cluster TODO nb review
+    async computeOutputDiff() {
+      this.outputDiffLoading = true;
+      this.outputDiff = [];
+
+      const inStore = this.$store.getters['currentStore'](this.resource);
+      const neu = jsyaml.loadAll(this.manifest || '').filter((o) => !!o);
+      const old = (generateObjects(this.$store, this.appliedTemplate, jsonClone(this.appliedValues?.variables || []), jsonClone(this.appliedValues?.resources || {})) || [])
+        .map((e) => e.object).filter((o) => !!o);
+      const matchKey = (o) => [o.apiVersion, o.kind, o.metadata?.namespace || '', o.metadata?.name].join('|');
+      const label = (o) => `${ o.kind } ${ o.metadata?.namespace ? `${ o.metadata.namespace }/` : '' }${ o.metadata?.name }`;
+      const entries = [];
+
+      for (const obj of neu) {
+        const entry = {
+          id: label(obj), status: 'new', orig: '', neu: jsyaml.dump(obj), error: ''
+        };
+
+        try {
+          const live = await fetchExisting(this.$store, inStore, obj);
+
+          if (live) {
+            const projected = projectOnto(jsonClone(live), obj);
+
+            entry.orig = jsyaml.dump(projected);
+            entry.status = deepEqual(projected, obj) ? 'unchanged' : 'changed';
+          }
+        } catch (e) {
+          entry.status = 'error';
+          entry.error = this.t('uitemplate.merge.output.loadError', { object: entry.id, error: e?.message || e });
+        }
+        entries.push(entry);
+      }
+
+      const neuKeys = new Set(neu.map(matchKey));
+
+      old.filter((o) => !neuKeys.has(matchKey(o))).forEach((o) => {
+        const text = jsyaml.dump(o);
+
+        entries.push({
+          id: label(o), status: 'kept', orig: text, neu: text, error: ''
+        });
+      });
+
+      this.outputDiff = entries;
+      this.outputDiffLoading = false;
+    },
+
     // the new template or version uses the current form values as its defaults
     saveAsNew(asVersion) {
       this.$store.dispatch('management/promptModal', {
@@ -414,20 +621,41 @@ export default {
   <Loading v-if="$fetchState.pending" />
   <CruResource
     v-else
+    ref="cru"
     :resource="liveModel"
     :mode="mode"
     :errors="errors"
     :can-yaml="false"
-    :show-toc="!manifest && !!selectedTemplate"
+    :show-toc="!manifest && !merging && !!selectedTemplate"
     component-testid="uitemplate"
     @error="e=>errors=e"
+    @focusin="recordSummaryBaseline"
   >
-    <template v-if="manifest">
+    <template v-if="merging">
+      <TemplateMerge
+        mode="apply"
+        :ours="appliedTemplate"
+        :ours-spec="mergeOursSpec"
+        :candidates="templates"
+        :form-values="{ variables: configuredVariables, resources: requestedResources }"
+        :apply-name="editResource.metadata.name"
+        @saved="mergeSaved"
+        @cancel="merging = false"
+      />
+    </template>
+
+    <template v-else-if="manifest">
       <Banner
         v-if="valuesRef"
         color="info"
         class="m-0 mmb-4"
         :label="t('uitemplate.values.reviewNote', { configMap: valuesRefLabel })"
+      />
+      <OutputDiff
+        v-if="outputDiff"
+        class="mmb-4"
+        :entries="outputDiff"
+        :loading="outputDiffLoading"
       />
       <YamlEditor
         ref="yaml-editor"
@@ -452,13 +680,28 @@ export default {
               :disabled="isEdit"
               class="half"
             />
-            <LabeledSelect
+            <div
               v-if="selectedTemplate"
-              v-model:value="selectedTemplateId"
-              :options="versionOptions"
-              :label="t('uitemplate.template.version')"
-              class="half"
-            />
+              class="half version-row"
+            >
+              <LabeledSelect
+                v-model:value="selectedTemplateId"
+                :options="versionOptions"
+                :label="t('uitemplate.template.version')"
+                class="version-select"
+              />
+              <RcButton
+                v-if="isEdit"
+                type="button"
+                variant="secondary"
+                :disabled="!canUpdateApply"
+                :title="canUpdateApply ? '' : t('uitemplate.merge.updateApplyDisabled')"
+                data-testid="uitemplate-update-apply"
+                @click="startMerge"
+              >
+                {{ t('uitemplate.merge.updateApply') }}
+              </RcButton>
+            </div>
           </div>
           <p
             v-if="templateDescription"
@@ -490,6 +733,7 @@ export default {
         <!-- GLOBAL VARIABLES -->
         <Variables
           v-model:value="configuredVariables"
+          summary-scope="global"
           :register-before-hook="registerBeforeHook"
           :register-after-hook="registerAfterHook"
           :uitemplate="selectedTemplate"
@@ -520,7 +764,7 @@ export default {
           </template>
           <RcSection
             v-for="r, i in requestedResources[resource.name]"
-            :key="i"
+            :key="instanceKey(r)"
             type="secondary"
             mode="with-header"
             :expandable="true"
@@ -528,7 +772,7 @@ export default {
             :title="resource.max !== 1 ? `${ resourceTitle(resource) } ${ i+1 }` : resourceTitle(resource)"
           >
             <template
-              v-if="resource.max !== 1 && canRemove(resource)"
+              v-if="resource.max !== 1 && (canRemove(resource) || canAdd(resource))"
               #actions
             >
               <RcSectionActions :actions="instanceActions(resource, i)" />
@@ -539,6 +783,7 @@ export default {
               :register-before-hook="registerBeforeHook"
               :register-after-hook="registerAfterHook"
               :resource-name="resource.name"
+              :index="i"
               :resource-configuration="requestedResources"
               :selected-template="selectedTemplate"
               :global-variables="configuredVariables"
@@ -570,7 +815,11 @@ export default {
       >
         <template #default>
           <div
-            v-if="manifest"
+            v-if="merging"
+            class="footer-actions"
+          />
+          <div
+            v-else-if="manifest"
             class="footer-actions"
           >
             <RcButton
@@ -621,6 +870,15 @@ export default {
         </template>
       </CruResourceFooter>
     </template>
+
+    <template #toc-footer>
+      <FormSummary
+        :entries="summary"
+        :can-preview="!!selectedTemplate && allVariablesValid"
+        @preview="generate"
+        @go-to="scrollToEntry"
+      />
+    </template>
   </CruResource>
 </template>
 
@@ -645,6 +903,17 @@ export default {
 .footer-actions {
   display: flex;
   gap: var(--gap);
+}
+
+.version-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.version-select {
+  flex-grow: 1;
+  min-width: 0;
 }
 
 // RcButton roots carry this component's scope id, so the scoped selectors reach them

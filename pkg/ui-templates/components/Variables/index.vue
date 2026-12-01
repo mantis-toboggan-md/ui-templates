@@ -80,6 +80,13 @@ export default {
       default: ''
     },
 
+    // prefix of each variable's data-summary-id, see utils/form-summary.js
+    //  
+    summaryScope: {
+      type:    String,
+      default: ''
+    },
+
 
     clusterNamespace: {
       type:    String,
@@ -436,6 +443,7 @@ export default {
         resourceConfiguration: this.resourceConfiguration,
         clusterNamespace:      this.clusterNamespace,
         mode:                  this.mode,
+        summaryId:             this.summaryScope ? `${ this.summaryScope }/${ variableDef.name }` : '',
       };
     },
 
@@ -444,8 +452,9 @@ export default {
     },
 
     updateVariables(val, variableDef) {
-      // const out = [...this.ownedVariables];
-      const out = this.ownedVariables;
+      // a copy: after the first emit the parent holds this same array, so changing it in place and emitting it again triggers no update
+      //  
+      const out = [...this.ownedVariables];
 
       const existingIdx = this.ownedVariables.findIndex((variable) => variable.name === variableDef.name);
 

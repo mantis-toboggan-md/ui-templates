@@ -3,7 +3,7 @@ import { randomStr } from '@shell/utils/string';
 import LabeledInput from '@components/Form/LabeledInput/LabeledInput.vue';
 import Checkbox from '@components/Form/Checkbox/Checkbox.vue';
 import RcKeyValue from '@shell/components/form/RcKeyValue.vue';
-import ArrayList from '@shell/components/form/ArrayList.vue';
+import TemplateArrayList from '../components/Variables/TemplateArrayList.vue';
 import LabeledSelect from '@shell/components/form/LabeledSelect.vue';
 import YamlEditor from '@shell/components/YamlEditor.vue';
 import ToggleSwitch from '@components/Form/ToggleSwitch/ToggleSwitch.vue';
@@ -137,7 +137,7 @@ export const componentForType = (variable, all, ctx) => {
       break;
     case 'array':
       if (SIMPLE_TYPES.includes(schema?.items?.type) ) {
-        out = { component: ArrayList, name: VARIABLE_INPUT_NAMES.ARRAY };
+        out = { component: TemplateArrayList, name: VARIABLE_INPUT_NAMES.ARRAY };
       } else if (isObjectListSchema(schema)) {
         out = { component: ObjectList, name: VARIABLE_INPUT_NAMES.OBJECT_LIST };
       } else {

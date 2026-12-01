@@ -19,30 +19,37 @@ spec:
   version: 0.1.0
   patches:
     # cluster: basics
-    - path: 'metadata.name'
+    - name: 'cluster:metadata.name'
+      path: 'metadata.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'metadata.annotations["field.cattle.io/description"]'
+    - name: 'cluster:metadata.annotations["field.cattle.io/description"]'
+      path: 'metadata.annotations["field.cattle.io/description"]'
       target: cluster
       template: '{{#if variables.description}}{{{json variables.description}}}{{/if}}'
-    - path: 'spec.kubernetesVersion'
+    - name: 'cluster:spec.kubernetesVersion'
+      path: 'spec.kubernetesVersion'
       target: cluster
       template: '{{variables.rke2Version}}'
     # PROVIDER: credential. rke2-capa and k3s-aws-complex add here:
     #   - path: spec.cloudCredentialSecretName, template: '{{variables.cloudCredential}}'
     # PROVIDER: infrastructure. rke2-capa adds here:
     #   - path: spec.rkeConfig.infrastructureRef.name, template: '{{variables.name}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cni'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cni'
+      path: 'spec.rkeConfig.machineGlobalConfig.cni'
       target: cluster
       template: '{{variables.cni}}'
-    - path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+    - name: 'cluster:spec.defaultPodSecurityAdmissionConfigurationTemplateName'
+      path: 'spec.defaultPodSecurityAdmissionConfigurationTemplateName'
       target: cluster
       template: '{{{json variables.psaTemplate}}}'
-    - path: 'spec.enableNetworkPolicy'
+    - name: 'cluster:spec.enableNetworkPolicy'
+      path: 'spec.enableNetworkPolicy'
       target: cluster
       template: '{{variables.enableNetworkPolicy}}'
     # PROVIDER: k3s-aws-complex uses k3s names here (coredns, servicelb, traefik, local-storage, metrics-server)
-    - path: 'spec.rkeConfig.machineGlobalConfig.disable'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.disable'
+      path: 'spec.rkeConfig.machineGlobalConfig.disable'
       target: cluster
       template: |-
         {{#unless variables.coredns}}
@@ -51,58 +58,74 @@ spec:
         {{#unless variables.metricsServer}}
         - rke2-metrics-server
         {{/unless}}
-    - path: 'spec.rkeConfig.machineGlobalConfig.ingress-controller'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.ingress-controller'
+      path: 'spec.rkeConfig.machineGlobalConfig.ingress-controller'
       target: cluster
       template: '{{variables.ingressController}}'
 
     # cluster: networking
-    - path: 'spec.rkeConfig.networking.stackPreference'
+    - name: 'cluster:spec.rkeConfig.networking.stackPreference'
+      path: 'spec.rkeConfig.networking.stackPreference'
       target: cluster
       template: '{{variables.stackPreference}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-cidr'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-cidr'
       target: cluster
       template: '{{{json variables.clusterCidr}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.service-cidr'
+      path: 'spec.rkeConfig.machineGlobalConfig.service-cidr'
       target: cluster
       template: '{{{json variables.serviceCidr}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.service-node-port-range'
+      path: 'spec.rkeConfig.machineGlobalConfig.service-node-port-range'
       target: cluster
       template: '{{{json variables.nodePortRange}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-dns'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-dns'
       target: cluster
       template: '{{{json variables.clusterDns}}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.cluster-domain'
+      path: 'spec.rkeConfig.machineGlobalConfig.cluster-domain'
       target: cluster
       template: '{{{json variables.clusterDomain}}}'
     # PROVIDER: rke2-capa removes this patch and its variable: CAPA machines are named by AWS, not by Rancher
-    - path: 'spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
+    - name: 'cluster:spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
+      path: 'spec.rkeConfig.machinePoolDefaults.hostnameLengthLimit'
       target: cluster
       template: '{{#if variables.truncateHostnames}}15{{/if}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.tls-san'
+      path: 'spec.rkeConfig.machineGlobalConfig.tls-san'
       target: cluster
       template: '{{#if variables.tlsSan}}{{{json variables.tlsSan}}}{{/if}}'
-    - path: 'spec.localClusterAuthEndpoint.enabled'
+    - name: 'cluster:spec.localClusterAuthEndpoint.enabled'
+      path: 'spec.localClusterAuthEndpoint.enabled'
       target: cluster
       template: '{{variables.aceEnabled}}'
-    - path: 'spec.localClusterAuthEndpoint.fqdn'
+    - name: 'cluster:spec.localClusterAuthEndpoint.fqdn'
+      path: 'spec.localClusterAuthEndpoint.fqdn'
       target: cluster
       template: '{{#if variables.aceEnabled}}{{{json variables.aceFqdn}}}{{/if}}'
-    - path: 'spec.localClusterAuthEndpoint.caCerts'
+    - name: 'cluster:spec.localClusterAuthEndpoint.caCerts'
+      path: 'spec.localClusterAuthEndpoint.caCerts'
       target: cluster
       template: '{{#if variables.aceEnabled}}{{{json variables.aceCaCerts}}}{{/if}}'
 
     # cluster: advanced
     # each item holds only name and value, so it is written as it is
-    - path: 'spec.agentEnvVars'
+    - name: 'cluster:spec.agentEnvVars'
+      path: 'spec.agentEnvVars'
       target: cluster
       template: '{{#if variables.agentEnvVars}}{{{json variables.agentEnvVars}}}{{/if}}'
-    - path: 'spec.rkeConfig.etcd.disableSnapshots'
+    - name: 'cluster:spec.rkeConfig.etcd.disableSnapshots'
+      path: 'spec.rkeConfig.etcd.disableSnapshots'
       target: cluster
       template: '{{#if variables.etcdSnapshots}}false{{else}}true{{/if}}'
-    - path: 'spec.rkeConfig.etcd.snapshotScheduleCron'
+    - name: 'cluster:spec.rkeConfig.etcd.snapshotScheduleCron'
+      path: 'spec.rkeConfig.etcd.snapshotScheduleCron'
       target: cluster
       template: '{{#if variables.etcdSnapshots}}{{{json variables.etcdSnapshotCron}}}{{/if}}'
-    - path: 'spec.rkeConfig.etcd.snapshotRetention'
+    - name: 'cluster:spec.rkeConfig.etcd.snapshotRetention'
+      path: 'spec.rkeConfig.etcd.snapshotRetention'
       target: cluster
       template: '{{#if variables.etcdSnapshots}}{{variables.etcdSnapshotRetention}}{{/if}}'
 

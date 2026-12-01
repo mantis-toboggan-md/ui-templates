@@ -17,78 +17,100 @@ spec:
   series: k3s-aws-simple
   version: 2.0.0
   patches:
-    - path: 'metadata.name'
+    - name: 'cluster:metadata.name'
+      path: 'metadata.name'
       target: cluster
       template: '{{variables.name}}'
-    - path: 'metadata.labels'
+    - name: 'cluster:metadata.labels'
+      path: 'metadata.labels'
       target: cluster
       template: '{{#if variables.clusterLabels}}{{{json variables.clusterLabels}}}{{/if}}'
-    - path: 'metadata.annotations'
+    - name: 'cluster:metadata.annotations'
+      path: 'metadata.annotations'
       target: cluster
       template: '{{#if variables.clusterAnnotations}}{{{json variables.clusterAnnotations}}}{{/if}}'
-    - path: 'spec.kubernetesVersion'
+    - name: 'cluster:spec.kubernetesVersion'
+      path: 'spec.kubernetesVersion'
       target: cluster
       template: '{{variables.k3sVersion}}'
-    - path: 'spec.cloudCredentialSecretName'
+    - name: 'cluster:spec.cloudCredentialSecretName'
+      path: 'spec.cloudCredentialSecretName'
       target: cluster
       template: '{{variables.cloudCredential}}'
 
     # cluster: advanced
-    - path: 'spec.rkeConfig.machineGlobalConfig.etcd-expose-metrics'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.etcd-expose-metrics'
+      path: 'spec.rkeConfig.machineGlobalConfig.etcd-expose-metrics'
       target: cluster
       template: '{{variables.etcdExposeMetrics}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.kube-apiserver-arg'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.kube-apiserver-arg'
+      path: 'spec.rkeConfig.machineGlobalConfig.kube-apiserver-arg'
       target: cluster
       template: '{{#if variables.kubeApiserverArgs}}{{{json variables.kubeApiserverArgs}}}{{/if}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.kube-controller-manager-arg'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.kube-controller-manager-arg'
+      path: 'spec.rkeConfig.machineGlobalConfig.kube-controller-manager-arg'
       target: cluster
       template: '{{#if variables.kubeControllerManagerArgs}}{{{json variables.kubeControllerManagerArgs}}}{{/if}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.kube-scheduler-arg'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.kube-scheduler-arg'
+      path: 'spec.rkeConfig.machineGlobalConfig.kube-scheduler-arg'
       target: cluster
       template: '{{#if variables.kubeSchedulerArgs}}{{{json variables.kubeSchedulerArgs}}}{{/if}}'
-    - path: 'spec.rkeConfig.machineGlobalConfig.kubelet-arg'
+    - name: 'cluster:spec.rkeConfig.machineGlobalConfig.kubelet-arg'
+      path: 'spec.rkeConfig.machineGlobalConfig.kubelet-arg'
       target: cluster
       template: '{{#if variables.kubeletArgs}}{{{json variables.kubeletArgs}}}{{/if}}'
     # rancher stores concurrency as a string: a node count or a percentage
-    - path: 'spec.rkeConfig.upgradeStrategy.controlPlaneConcurrency'
+    - name: 'cluster:spec.rkeConfig.upgradeStrategy.controlPlaneConcurrency'
+      path: 'spec.rkeConfig.upgradeStrategy.controlPlaneConcurrency'
       target: cluster
       template: '{{{json variables.controlPlaneConcurrency}}}'
-    - path: 'spec.rkeConfig.upgradeStrategy.controlPlaneDrainOptions.enabled'
+    - name: 'cluster:spec.rkeConfig.upgradeStrategy.controlPlaneDrainOptions.enabled'
+      path: 'spec.rkeConfig.upgradeStrategy.controlPlaneDrainOptions.enabled'
       target: cluster
       template: '{{variables.drainControlPlane}}'
-    - path: 'spec.rkeConfig.upgradeStrategy.workerConcurrency'
+    - name: 'cluster:spec.rkeConfig.upgradeStrategy.workerConcurrency'
+      path: 'spec.rkeConfig.upgradeStrategy.workerConcurrency'
       target: cluster
       template: '{{{json variables.workerConcurrency}}}'
-    - path: 'spec.rkeConfig.upgradeStrategy.workerDrainOptions.enabled'
+    - name: 'cluster:spec.rkeConfig.upgradeStrategy.workerDrainOptions.enabled'
+      path: 'spec.rkeConfig.upgradeStrategy.workerDrainOptions.enabled'
       target: cluster
       template: '{{variables.drainWorkers}}'
-    - path: 'spec.rkeConfig.dataDirectories.systemAgent'
+    - name: 'cluster:spec.rkeConfig.dataDirectories.systemAgent'
+      path: 'spec.rkeConfig.dataDirectories.systemAgent'
       target: cluster
       template: '{{{json variables.dataDirSystemAgent}}}'
-    - path: 'spec.rkeConfig.dataDirectories.provisioning'
+    - name: 'cluster:spec.rkeConfig.dataDirectories.provisioning'
+      path: 'spec.rkeConfig.dataDirectories.provisioning'
       target: cluster
       template: '{{{json variables.dataDirProvisioning}}}'
-    - path: 'spec.rkeConfig.dataDirectories.k8sDistro'
+    - name: 'cluster:spec.rkeConfig.dataDirectories.k8sDistro'
+      path: 'spec.rkeConfig.dataDirectories.k8sDistro'
       target: cluster
       template: '{{{json variables.dataDirK8sDistro}}}'
 
     # machine config names only need to be unique, so they come from the pool position
-    - path: 'metadata.name'
+    - name: 'machinePool:metadata.name'
+      path: 'metadata.name'
       target: machinePool
       template: '{{variables.name}}-pool{{instance.index}}'
-    - path: 'region'
+    - name: 'machinePool:region'
+      path: 'region'
       target: machinePool
       template: '{{variables.region}}'
-    - path: 'instanceType'
+    - name: 'machinePool:instanceType'
+      path: 'instanceType'
       target: machinePool
       template: '{{#if (eq variables.size "large")}}t3a.xlarge{{else if (eq variables.size "medium")}}t3a.large{{else}}t3a.medium{{/if}}'
     # the machine config stores the disk size as a string
-    - path: 'rootSize'
+    - name: 'machinePool:rootSize'
+      path: 'rootSize'
       target: machinePool
       template: '"{{#if (eq variables.size "large")}}80{{else if (eq variables.size "medium")}}40{{else}}20{{/if}}"'
 
     # machine pools: cluster spec entries; runs after the machine config name patch
-    - iterate: machinePool
+    - name: 'cluster:spec.rkeConfig.machinePools@machinePool'
+      iterate: machinePool
       op: append
       path: 'spec.rkeConfig.machinePools'
       target: cluster

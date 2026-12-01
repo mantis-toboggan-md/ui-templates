@@ -7,7 +7,7 @@ import { Card } from '@components/Card';
 import { RcButton } from '@components/RcButton';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import { Checkbox } from '@components/Form/Checkbox';
-import { LABELS } from '../labels-annotations.js';
+import { ANNOTATIONS, LABELS } from '../labels-annotations.js';
 import { defaultVersionLabelValue, seriesOf, toResourceName } from '../utils/template-series';
 
 const FIRST_VERSION = '1.0.0';
@@ -163,6 +163,12 @@ export default {
         labels[LABELS.DEFAULT_VERSION] = defaultVersionLabelValue();
       }
       this.model.metadata.labels = labels;
+
+      const annotations = { ...(this.model.metadata.annotations || {}) };
+
+      annotations[ANNOTATIONS.DERIVED_FROM] = this.uitemplate.id;
+      delete annotations[ANNOTATIONS.MERGED_FROM];
+      this.model.metadata.annotations = annotations;
 
       try {
         const saved = await this.model.save();

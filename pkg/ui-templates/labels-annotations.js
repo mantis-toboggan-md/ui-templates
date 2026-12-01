@@ -14,6 +14,8 @@ export const ANNOTATIONS = {
   ITEM_ORDER:          'toboggan.md/item-order', // comma-separated field order of each item of an array of objects
   TEMPLATE:            'toboggan.md/template', // on created resources: namespace/name of the template that created them
   TEMPLATE_VALUES:     'toboggan.md/template-values', // on created resources: namespace/name of the configmap holding the form values
+  DERIVED_FROM:        'toboggan.md/derived-from', // on templates: id of the version this one was saved from TODO nb review
+  MERGED_FROM:         'toboggan.md/merged-from', // on templates: id of the version merged into derived-from to make this one TODO nb review
 };
 
 // on templates: utc time the version became the default of its series, e.g. 20261030T221034Z
