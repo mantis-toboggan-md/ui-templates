@@ -46,7 +46,7 @@ export default {
     }
   },
 
-  // a custom formatter may throw outside a form TODO nb review
+  // a custom formatter may throw outside a form  
   errorCaptured() {
     this.failed = true;
 

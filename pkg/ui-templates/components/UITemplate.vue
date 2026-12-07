@@ -8,6 +8,7 @@ import AsyncButton from '@shell/components/AsyncButton';
 import CreateEditView from '@shell/mixins/create-edit-view';
 import { RcButton } from '@components/RcButton';
 import { RcSection, RcSectionActions } from '@components/RcSection';
+import { Checkbox } from '@components/Form/Checkbox';
 import RcCounterBadge from '@components/Pill/RcCounterBadge';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 
@@ -59,7 +60,8 @@ export default {
     UITemplateSubResource,
     FormSummary,
     TemplateMerge,
-    OutputDiff
+    OutputDiff,
+    Checkbox
   },
 
   props: {
@@ -120,10 +122,12 @@ export default {
       // some inputs fill themselves in after loading, e.g. the cloud credential, so a snapshot taken on load would count those as changes
       //
       summaryBaseline:      {},
-      // the template and values the edited resources were created with TODO nb review
+      // the template and values the edited resources were created with  
       appliedTemplate:      null,
       appliedValues:        null,
       merging:              false,
+      // the resources move onto a new template made from the version they were created with  
+      rebase:               false,
       mergeOursSpec:        null,
       outputDiff:           null,
       outputDiffLoading:    false,
@@ -131,6 +135,13 @@ export default {
   },
 
   watch: {
+    // the new template starts from the version the resources were created with, so the version select returns to it  
+    rebase(neu) {
+      if (neu && this.appliedTemplate) {
+        this.selectedTemplate = this.appliedTemplate;
+      }
+    },
+
     manifest(neu) {
       if (!neu) {
         this.outputDiff = null;
@@ -223,10 +234,6 @@ export default {
       set(id) {
         this.selectedTemplate = this.templates.find((t) => t.id === id) || null;
       }
-    },
-
-    canUpdateApply() {
-      return !!this.appliedTemplate && this.selectedTemplate?.id === this.appliedTemplate.id;
     },
 
     templateDescription() {
@@ -535,10 +542,12 @@ export default {
       this.merging = true;
     },
 
-    // the form loads the defaults of the new version, which hold the merged values TODO nb review
-    // two ticks: the selectedTemplate watcher, then the variables form, apply the values TODO nb review
+    // the form loads the defaults of the new version, which hold the merged values  
+    // two ticks: the selectedTemplate watcher, then the variables form, apply the values  
+    // the rebase ends here: the form now shows the new version, and Save moves the resources onto it  
     async mergeSaved(saved) {
       this.pendingValues = { variables: defaultValues(saved.spec), resources: requestedResourcesFromDefaults(saved.spec) };
+      this.rebase = false;
       this.selectedTemplate = this.templates.find((t) => t.id === saved.id) || saved;
       this.merging = false;
       await this.$nextTick();
@@ -547,8 +556,8 @@ export default {
       await this.computeOutputDiff();
     },
 
-    // each new object against the live object, reduced to the keys the template sets TODO nb review
-    // objects the applied version made that the new version does not are kept in the cluster TODO nb review
+    // each new object against the live object, reduced to the keys the template sets  
+    // objects the applied version made that the new version does not are kept in the cluster  
     async computeOutputDiff() {
       this.outputDiffLoading = true;
       this.outputDiff = [];
@@ -671,6 +680,26 @@ export default {
         :expandable="false"
         :title="t('uitemplate.template.title')"
       >
+        <div
+          v-if="isEdit && appliedTemplate"
+          class="rebase-row"
+        >
+          <Checkbox
+            v-model:value="rebase"
+            :label="t('uitemplate.rebase.option')"
+            :description="t('uitemplate.rebase.description')"
+            data-testid="uitemplate-rebase"
+          />
+          <RcButton
+            v-if="rebase"
+            type="button"
+            variant="primary"
+            data-testid="uitemplate-rebase-create"
+            @click="startMerge"
+          >
+            {{ t('uitemplate.rebase.create') }}
+          </RcButton>
+        </div>
         <div>
           <div class="input-row">
             <LabeledSelect
@@ -688,19 +717,9 @@ export default {
                 v-model:value="selectedTemplateId"
                 :options="versionOptions"
                 :label="t('uitemplate.template.version')"
+                :disabled="rebase"
                 class="version-select"
               />
-              <RcButton
-                v-if="isEdit"
-                type="button"
-                variant="secondary"
-                :disabled="!canUpdateApply"
-                :title="canUpdateApply ? '' : t('uitemplate.merge.updateApplyDisabled')"
-                data-testid="uitemplate-update-apply"
-                @click="startMerge"
-              >
-                {{ t('uitemplate.merge.updateApply') }}
-              </RcButton>
             </div>
           </div>
           <p
@@ -914,6 +933,14 @@ export default {
 .version-select {
   flex-grow: 1;
   min-width: 0;
+}
+
+// the option, and the button that opens the merge once it is chosen, on one line above the template selects  
+.rebase-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-md);
 }
 
 // RcButton roots carry this component's scope id, so the scoped selectors reach them

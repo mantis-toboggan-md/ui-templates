@@ -16,7 +16,7 @@ const objectUrl = (schema, obj) => {
   return `${ schema.links?.collection }/${ namespace ? `${ namespace }/${ name }` : name }`;
 };
 
-// the object as it is in the cluster, or null when it does not exist TODO nb review
+// the object as it is in the cluster, or null when it does not exist  
 export const fetchExisting = async(store, storeName, obj) => {
   const schema = schemaFor(store, storeName, obj);
 

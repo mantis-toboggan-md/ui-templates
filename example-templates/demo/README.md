@@ -13,6 +13,8 @@ These templates show how a template is passed from hand to hand, each step a new
 | 6. new release with one new feature | Rancher | `rke2-capa` | `2.1.0` | `rke2-capa-2.1.0.yaml` |
 | 7. company policy on the new release, made the default | HappyCorp platform team | `rke2-capa` | `2.1.0-happycorp` | `rke2-capa-2.1.0-happycorp.yaml` |
 | 8. for fun | someone in 1996 | `k3s-aws-simple` | `1.0.0-whatever` | `k3s-aws-simple-1.0.0-whatever.yaml` |
+| 9. two more releases | Rancher | `rke2-capa` | `2.2.0`, `2.3.0` | `rke2-capa-2.2.0.yaml`, `rke2-capa-2.3.0.yaml` |
+| 10. company policy merged onto each release, each made the default | HappyCorp platform team | `rke2-capa` | `2.2.0-happycorp`, `2.3.0-happycorp` | `rke2-capa-2.2.0-happycorp.yaml`, `rke2-capa-2.3.0-happycorp.yaml` |
 
 `rke2-dev-base` is its own series because it is not a release of `rke2-capa`: it is what `rke2-capa` was copied
 from. Scenarios 2 to 7 share the `rke2-capa` series so the version dropdown shows the whole chain, from Rancher's
@@ -28,16 +30,18 @@ When a series is chosen, the form selects the version whose `toboggan.md/default
 time. The value is a UTC time in ISO 8601 basic format, as a quoted string: `'20261031T093000Z'`; a date alone,
 `'20261019'`, means midnight UTC. Versions without the label are ignored. Only when no version of the series has the
 label does the form select the newest version by creation time. The Version dropdown shows the selected default as
-`<version> (default)`. Two files in this folder carry the label:
+`<version> (default)`. Four files in this folder carry the label:
 
 | version | label | meaning |
 | --- | --- | --- |
 | `2.0.0-happycorp` | `'20261019'` | the HappyCorp platform team made its policy version the default on 19 October 2026 |
 | `2.1.0-happycorp` | `'20261031T093000Z'` | the platform team replaced it with its port of 2.1.0 on 31 October 2026, 09:30 UTC |
+| `2.2.0-happycorp` | `'20261116T090000Z'` | its port of 2.2.0, the default from 16 November 2026, 09:00 UTC |
+| `2.3.0-happycorp` | `'20261130T090000Z'` | its port of 2.3.0, the default from 30 November 2026, 09:00 UTC |
 
-Rancher's 1.0.0, 2.0.0 and 2.1.0 carry no label, so applying a new Rancher release does not change what the series
-opens on. The label on 2.0.0-happycorp stays as a record of when it became the default; the later label on
-2.1.0-happycorp wins. To return to 2.0.0-happycorp, label it again with the current time.
+Rancher's releases carry no label, so applying a new Rancher release does not change what the series opens on. Older
+labels stay as a record of when each version became the default; the latest label wins. To return to
+2.0.0-happycorp, label it again with the current time.
 
 ## Before you start
 
@@ -79,8 +83,27 @@ the series:
 kubectl apply -f demo/rke2-capa-2.1.0-happycorp.yaml
 ```
 
-`kubectl apply -f demo/` also works. `rke2-capa` then opens on 2.1.0-happycorp, whatever the order, but templates
+Apply the two later releases and their HappyCorp versions during walkthrough step 9, in this order. `rke2-capa` then
+opens on 2.3.0-happycorp:
+
+```sh
+kubectl apply -f demo/rke2-capa-2.2.0.yaml
+kubectl apply -f demo/rke2-capa-2.2.0-happycorp.yaml
+kubectl apply -f demo/rke2-capa-2.3.0.yaml
+kubectl apply -f demo/rke2-capa-2.3.0-happycorp.yaml
+```
+
+`kubectl apply -f demo/` also works. `rke2-capa` then opens on 2.3.0-happycorp, whatever the order, but templates
 created in the same second have no defined order in the Version dropdown.
+
+Each `rke2-capa` version names the version it was made from in the `toboggan.md/parent` label: 2.0.0 names
+`rke2-capa` (1.0.0), 2.1.0 to 2.3.0 the release before, 2.0.0-happycorp names 2.0.0, the uiux versions name
+2.0.0-happycorp, and uiux-dev-conrad names uiux-dev. Each later HappyCorp version is the HappyCorp version before it
+merged with a Rancher release, so it names that release in `toboggan.md/merge-parent`: 2.1.0-happycorp names
+2.0.0-happycorp and `rke2-capa-2-1-0`, 2.2.0-happycorp names 2.1.0-happycorp and `rke2-capa-2-2-0`, 2.3.0-happycorp
+names 2.2.0-happycorp and `rke2-capa-2-3-0`. Edit on a template uses these labels to choose the common base.
+Labels are not part of the immutable spec, so `kubectl apply` of a file whose only change is a label updates a
+template already applied.
 
 ## Walkthrough
 
@@ -211,8 +234,8 @@ How HappyCorp adopts 2.1.0:
   `diff demo/rke2-capa-2.0.0.yaml demo/rke2-capa-2.0.0-happycorp.yaml`, except the header, name, version,
   description, `happycorp:managed-by` value and label time. The S3 group is not restricted by HappyCorp policy; its
   Bucket Region fallback follows HappyCorp's two-value Region select.
-- The UI/UX versions and Conrad's preset are still copies of 2.0.0-happycorp and have no S3 group. They get it only
-  when they are made again from 2.1.0-happycorp.
+- The UI/UX versions and Conrad's preset are still copies of 2.0.0-happycorp and have no S3 group. They get it when
+  they are merged with a later HappyCorp version (step 9).
 
 ### 7. `k3s-aws-simple` 1.0.0-whatever
 
@@ -236,6 +259,74 @@ different attitude.
   label, so the series opens on it for every user of that Rancher. Unticked, the copy has no label: it never
   inherits the label of the version it was saved from. Conrad's preset was saved unticked, so `rke2-capa` still
   opens on the HappyCorp version for everyone, and Conrad picks his preset from the dropdown.
+
+### 9. `rke2-capa` 2.2.0-happycorp and 2.3.0-happycorp: the policy merged onto every release
+
+Apply the four files listed last under "Apply" first. The HappyCorp platform team has merged its policy onto three
+Rancher releases, each time starting from its previous version:
+
+| version | `toboggan.md/parent` | `toboggan.md/merge-parent` | common base of that merge | conflict rows |
+| --- | --- | --- | --- | --- |
+| 2.1.0-happycorp | 2.0.0-happycorp | 2.1.0 | 2.0.0 | 0 |
+| 2.2.0-happycorp | 2.1.0-happycorp | 2.2.0 | 2.1.0 | 8 |
+| 2.3.0-happycorp | 2.2.0-happycorp | 2.3.0 | 2.2.0 | 5 |
+
+- Choose `rke2-capa`: the form opens on 2.3.0-happycorp, shown as `2.3.0-happycorp (default)`.
+- The header of each file lists the conflicts of its merge and how each was resolved.
+  `diff demo/rke2-capa-2.3.0.yaml demo/rke2-capa-2.3.0-happycorp.yaml` shows the policy, as in every earlier version,
+  plus those resolutions.
+- Edit on 2.1.0-happycorp with Merge with 2.2.0 shows the 8 conflicts resolved in the header of
+  `rke2-capa-2.2.0-happycorp.yaml`. 2.2.0 also adds two per-pool encryption variables without a conflict,
+  `machinePool/encryptRootVolume` and `machinePool/rootVolumeEncryptionKey`; the policy leaves them out, so pick Yours.
+
+Nothing below is saved until Save version is chosen.
+
+**Merge 2.2.0-happycorp with 2.3.0 again.** Open Edit on 2.2.0-happycorp.
+
+- Merge with is prefilled with 2.3.0-happycorp, the series default. 2.2.0-happycorp is one of its parents, so Common
+  base is 2.2.0-happycorp itself. Choose Merge with 2.3.0: Common base changes to 2.2.0, the nearest version both were
+  made from.
+- The diagram: Rancher's 2.0.0, 2.1.0 and 2.2.0 in the middle row, ending in the new version; 2.0.0-happycorp to
+  2.2.0-happycorp below, each joined by a line from the release it was merged with; 2.3.0 above.
+- Five rows conflict. To get the result in `rke2-capa-2.3.0-happycorp.yaml`:
+  - `region`, definition and default: Yours. 2.3.0 drops the default so that the cloud credential's region is used;
+    HappyCorp keeps its two-region select.
+  - `additionalControlPlaneIngressRules` and `additionalNodeIngressRules`, definitions: Theirs, for the source role
+    switches. Then, in the YAML, remove "Not applied when the ... security group is overridden." from the description
+    and change the description of `sourceSecurityGroupIds` to "Existing security groups in the cluster's VPC allowed
+    to connect."
+  - patches `awsCluster:spec.network.additionalControlPlaneIngressRules` and
+    `awsCluster:spec.network.additionalNodeIngressRules`: Theirs. Then, in the YAML, delete the
+    `{{#unless variables.useExistingVpc}}` line and the lines from `{{else unless ...}}` to `{{/unless}}`: HappyCorp
+    clusters always use an existing VPC and cannot override security groups, so the rules are always added.
+- Two rows without a conflict still need a change:
+  - patch `awsCluster:spec.network.cni.cniIngressRules` changed in 2.3.0 only, so Theirs is taken. 2.3.0 wraps the
+    rules in conditions on `useExistingVpc`, `sgOverrideNode` and `sgOverrideControlPlane`, which the policy removed.
+    Pick Yours.
+  - patch `awsCluster:spec.additionalTags` changed in yours only: in the YAML, change the `happycorp:managed-by` value
+    to `rancher-template/rke2-capa-2.3.0-happycorp`.
+- With these picks and edits, a saved version equals `rke2-capa-2.3.0-happycorp.yaml` in variables, resources,
+  patches and resource defaults, in the same order.
+
+**Bring the UI/UX dev version up to date.** Open Edit on 2.0.0-happycorp-uiux-dev.
+
+- Merge with is prefilled with 2.3.0-happycorp. Common base is 2.0.0-happycorp, the version uiux-dev was made from,
+  three HappyCorp versions back.
+- The diagram has ten versions. Above: Rancher's 2.1.0 to 2.3.0 and, over them, 2.1.0-happycorp to 2.3.0-happycorp,
+  each joined by a line from the release it was merged with. Middle: 2.0.0, 2.0.0-happycorp and the new version.
+  Below: uiux-dev.
+- Everything Rancher and HappyCorp added since 2.0.0-happycorp is taken from theirs without a conflict: S3 snapshot
+  upload, upgrade and drain options, component arguments, data directories, cluster labels and annotations, chart
+  values, agent customization, the editable additional manifest and machine selector config, and the ingress rule
+  switches.
+- Three rows conflict:
+  - `etcdSnapshotCron`, definition: UI/UX changed the description to every 6 hours, 2.2.0 added a pattern. Theirs,
+    then change 5 to 6 in the description. The default, every 6 hours, changed in yours only and is kept.
+  - resource `machinePool`: UI/UX set `max: 4`, HappyCorp added `nonRootVolumes` and `machineTags` to the overrides.
+    Theirs, then set `max: 4`.
+  - patch `awsCluster:spec.additionalTags`: Yours. Theirs reads `variables.costCentre`, which UI/UX removed (its cost
+    centre is always CC-4021), so the tag would be written as `null`. Then change the `happycorp:managed-by` value to
+    the new version's name.
 
 ## Copying `rke2-dev-base` into a provider template
 
@@ -270,6 +361,10 @@ Each row is a `# PROVIDER:` marker in `rke2-dev-base-0.1.0.yaml` and what the tw
 - Which version `rke2-capa` opens on was checked by running the extension's `defaultVersion`
   (`utils/template-series.js`) on these files with creation times one second apart in the apply order above.
   Whether the form lists a template applied while it is open, without a reload, was not checked.
+- 2.2.0-happycorp and 2.3.0-happycorp were checked offline with the extension's `utils/template-merge.js`: the
+  common bases and conflict rows in step 9, that the picks and edits listed there give each file in the same order,
+  that no patch reads a variable the version does not define, and that every patch renders to YAML. They have not been
+  applied or opened in the merge view.
 - The `spec.rkeConfig.etcd.s3` fields were checked against `ETCDSnapshotS3` in the Rancher repository
   (`pkg/apis/management.cattle.io/v3/k3s_base_types.go`) and against how Rancher reads the credential
   (`pkg/capr/planner/s3args.go`). No snapshot has been uploaded.

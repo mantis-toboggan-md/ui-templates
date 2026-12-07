@@ -64,11 +64,11 @@ These come from follow-up questions that were asked on 2026-11-20 and not answer
 
 | # | Assumption | Change it in |
 | --- | --- | --- |
-| A1 | Base is chosen in a select (fixed in apply mode). Prefill order: yours' `toboggan.md/merged-from` annotation, then `toboggan.md/derived-from`, then the version whose `spec.version` plus `-` is the longest prefix of yours' (`2.0.0` for `2.0.0-happycorp`), else empty. A version saved from the merge view records `derived-from` (yours) and `merged-from` (theirs). Save as new version records `derived-from`. The annotation names are proposals. | `suggestBase` (template-merge.js), `ANNOTATIONS` (labels-annotations.js) |
+| A1 | Superseded 2026-12-02 by a user decision; it replaces the `derived-from` / `merged-from` annotations named in Phase 3 and §8.1. Each version names its parents in the labels `toboggan.md/parent` (the version saved from) and `toboggan.md/merge-parent` (the version merged in). The values are names in the same namespace. Theirs is chosen first: the series default, leaving out yours and yours' ancestors. Base = the nearest shared ancestor of yours and theirs (git merge-base; the newest when several), recomputed when theirs changes until the base is picked by hand. Without one: the version whose `spec.version` plus `-` is the longest prefix of yours', else empty. A merge view save sets both labels. Save as new version sets `parent`. Save as new template sets neither. | `mergeBase`, `ancestorsOf` (template-merge.js), `setParentLabels` (template-series.js), `baseFor` (TemplateMerge.vue) |
 | A2 | A change made on one side only is picked automatically: the side that changed. The top picker ("On conflict use: Yours / Theirs") decides conflicts only, and only on rows the user has not touched. Default: Theirs in template mode, Yours in apply mode. | `defaultPick`, `applyPrefer` (template-merge.js) |
 | A3 | Resource-scoped variables are rows in the Variables section, under one sub-heading per resource, keyed `<resource>/<name>`. Resource rows compare everything except `variables`. | `indexSpec` |
 | A4 | A variable that exists in all three versions is merged in two parts, definition and default, each with its own pick. "Yours changed the default, theirs changed the validation" is then not a conflict. All other rows are merged as a whole. | `splitVariable`, `buildRows` |
-| A5 | Apply mode: base = the applied version X; yours = `specWithDefaults(X.spec, form values)`; theirs = a select, prefilled with the series default, else the newest other version. The version input is prefilled `<theirs version>-<resource name>`. After the new version Z is saved, the form loads Z's defaults as its values (those defaults hold the merged values). The resources' annotations then point at Z. | Phase 6 |
+| A5 | Apply mode: base = the nearest shared ancestor of the applied version X and theirs, else X (changed 2026-12-02, A1); yours = `specWithDefaults(X.spec, form values)`; theirs = a select, prefilled with the series default, else the newest other version. The version input is prefilled `<theirs version>-<resource name>`. After the new version Z is saved, the form loads Z's defaults as its values (those defaults hold the merged values). The resources' annotations then point at Z. | Phase 6 |
 | A6 | The live-resource diff compares each new output object with the live object, projected onto the keys the output sets. Status and controller-added fields are therefore hidden. An object the applied version produced that the new version does not produce is listed as "stays in the cluster". | `projectOnto` (template-merge.js), OutputDiff.vue |
 | A7 | Value changes that a version switch makes silently today (values dropped, values following a new default) are shown: dropped defaults in the merge warnings, value changes in the output diff. | Phase 6 |
 | A8 | Manual patch reorder uses up and down buttons. | MergeRow.vue |
@@ -113,7 +113,7 @@ Code conventions
   - No `sub-label` / `subLabel` on inputs (absolutely positioned, overlaps the next element).
   - Use CSS before JavaScript.
 - **Comments:** default to none. A needed comment is lowercase, terse, one fact per line, explains a constraint, and
-  contains `TODO nb review`.
+  contains ` `.
 - **Test ids:** add `data-testid` to new buttons, selects, inputs and rows.
 - **Tests:** do not add any; none were requested. Offline checks run from the agent's scratchpad and are not
   committed.
@@ -351,7 +351,7 @@ export default {
     neu:        { type: String, default: '' },
     sideBySide: { type: Boolean, default: false },
   },
-  // post flush: the root div exists only while orig and neu differ TODO nb review
+  // post flush: the root div exists only while orig and neu differ  
   watch: {
     orig:       { handler: 'draw', flush: 'post' },
     neu:        { handler: 'draw', flush: 'post' },

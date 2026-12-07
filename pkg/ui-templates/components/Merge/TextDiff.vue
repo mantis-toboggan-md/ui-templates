@@ -21,7 +21,7 @@ export default {
     },
   },
 
-  // post flush: the root div exists only while orig and neu differ TODO nb review
+  // post flush: the root div exists only while orig and neu differ  
   watch: {
     orig:       { handler: 'draw', flush: 'post' },
     neu:        { handler: 'draw', flush: 'post' },
@@ -62,10 +62,12 @@ export default {
   />
 </template>
 
-<!-- diff2html inserts its markup with innerHTML, which scoped styles do not reach TODO nb review -->
+<!-- diff2html inserts its markup with innerHTML, which scoped styles do not reach   -->
 <style lang="scss">
+// diff2html line numbers are position: absolute; this keeps them inside the element that scrolls  
 .template-text-diff {
   max-width: 100%;
+  position: relative;
   overflow: auto;
 
   .d2h-file-header {

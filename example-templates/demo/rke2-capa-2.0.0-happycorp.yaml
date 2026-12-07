@@ -12,6 +12,7 @@ metadata:
   namespace: default
   labels:
     toboggan.md/default-version: '20261019'
+    toboggan.md/parent: rke2-capa-2-0-0
   annotations:
     field.cattle.io/description: >-
       HappyCorp's RKE2 on AWS, based on rke2-capa 2.0.0. Applies HappyCorp policy: clusters go into an existing HappyCorp

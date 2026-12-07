@@ -7,8 +7,10 @@ import { Card } from '@components/Card';
 import { RcButton } from '@components/RcButton';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import { Checkbox } from '@components/Form/Checkbox';
-import { ANNOTATIONS, LABELS } from '../labels-annotations.js';
-import { defaultVersionLabelValue, seriesOf, toResourceName } from '../utils/template-series';
+import { LABELS } from '../labels-annotations.js';
+import {
+  defaultVersionLabelValue, LABEL_VALUE_MAX, seriesOf, setParentLabels, toResourceName
+} from '../utils/template-series';
 
 const FIRST_VERSION = '1.0.0';
 
@@ -95,7 +97,8 @@ export default {
       if (!this.asVersion || !this.model) {
         return;
       }
-      const suggestion = toResourceName(`${ this.seriesName }-${ neu }`);
+      // a longer name cannot be a parent label value  
+      const suggestion = toResourceName(`${ this.seriesName }-${ neu }`, LABEL_VALUE_MAX);
 
       if (!this.model.metadata.name || this.model.metadata.name === this.suggestedName) {
         this.model.metadata.name = suggestion;
@@ -162,13 +165,9 @@ export default {
       if (this.asVersion && this.makeDefault) {
         labels[LABELS.DEFAULT_VERSION] = defaultVersionLabelValue();
       }
+      // a new series starts without parents: versions are only merged within a series  
+      setParentLabels(labels, this.model.metadata.namespace, this.asVersion ? this.uitemplate : null, null);
       this.model.metadata.labels = labels;
-
-      const annotations = { ...(this.model.metadata.annotations || {}) };
-
-      annotations[ANNOTATIONS.DERIVED_FROM] = this.uitemplate.id;
-      delete annotations[ANNOTATIONS.MERGED_FROM];
-      this.model.metadata.annotations = annotations;
 
       try {
         const saved = await this.model.save();

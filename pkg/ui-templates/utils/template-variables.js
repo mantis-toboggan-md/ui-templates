@@ -32,6 +32,10 @@ export const VARIABLE_INPUT_NAMES = {
 // types that do not require an additional schema definition
 export const SIMPLE_TYPES = ['string', 'int', 'boolean'];
 
+// provide/inject key: { component, propsFor({ name, scope }) } wraps a variable input in component when propsFor returns props  
+// scope is the resource name for resource variables, null for global variables  
+export const VARIABLE_WRAPPER = 'uitemplate-variable-wrapper';
+
 export const toggledByNames = (def) => (def?.metadata?.annotations?.[ANNOTATIONS.TOGGLED_BY] || '').split(',').map((n) => n.trim()).filter((n) => !!n);
 
 // a required variable without a default needs input from the user

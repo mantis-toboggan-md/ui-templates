@@ -16,7 +16,7 @@ export default {
   },
 
   props: {
-    // [{ id, status, orig, neu, error }] TODO nb review
+    // [{ id, status, orig, neu, error }]  
     entries: {
       type:    Array,
       default: () => []

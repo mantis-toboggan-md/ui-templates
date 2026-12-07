@@ -38,6 +38,25 @@ export const defaultVersion = (templates = []) => {
   return sorted.reduce((best, t) => (defaultSince(t) > defaultSince(best) ? t : best), sorted[0]) || null;
 };
 
+// a kubernetes label value holds at most 63 characters  
+export const LABEL_VALUE_MAX = 63;
+
+/**
+ * sets or removes the parent labels on a copy that keeps its source's labels  
+ * a label value cannot hold a namespace or a longer name, so such a parent is not recorded  
+ */
+export const setParentLabels = (labels, namespace, parent, mergeParent) => {
+  [[LABELS.PARENT, parent], [LABELS.MERGE_PARENT, mergeParent]].forEach(([label, t]) => {
+    const name = t?.metadata?.name || '';
+
+    if (name && name.length <= LABEL_VALUE_MAX && t.metadata.namespace === namespace) {
+      labels[label] = name;
+    } else {
+      delete labels[label];
+    }
+  });
+};
+
 // lowercase RFC 1123 subdomain: invalid characters become hyphens
 export const toResourceName = (value = '', maxLength = 253) => {
   return value.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, maxLength)

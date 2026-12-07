@@ -10,6 +10,8 @@ kind: Template
 metadata:
   name: rke2-capa-2-0-0-happycorp-uiux-dev
   namespace: default
+  labels:
+    toboggan.md/parent: rke2-capa-2-0-0-happycorp
   annotations:
     field.cattle.io/description: >-
       UI/UX team development clusters on HappyCorp RKE2 (rke2-capa 2.0.0-happycorp). Region, VPC, subnets, cost centre and tags

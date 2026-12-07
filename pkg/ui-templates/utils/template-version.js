@@ -1,12 +1,13 @@
 import { DESCRIPTION } from '@shell/config/labels-annotations';
-import { ANNOTATIONS, LABELS } from '../labels-annotations.js';
-import { defaultVersionLabelValue, seriesOf } from './template-series';
+import { LABELS } from '../labels-annotations.js';
+import { defaultVersionLabelValue, seriesOf, setParentLabels } from './template-series';
 import { jsonClone } from './template-merge';
 
 const TEMPLATE_TYPE = 'toboggan.md.template';
 
+// parent, mergeParent: the template models the new version is made from  
 export const saveTemplateVersion = async(store, source, spec, {
-  version, name, description, makeDefault = false, derivedFrom, mergedFrom
+  version, name, description, makeDefault = false, parent, mergeParent
 } = {}) => {
   const storeName = store.getters['currentStore'](TEMPLATE_TYPE);
   const model = await store.dispatch(`${ storeName }/clone`, { resource: source });
@@ -24,20 +25,16 @@ export const saveTemplateVersion = async(store, source, spec, {
   if (makeDefault) {
     labels[LABELS.DEFAULT_VERSION] = defaultVersionLabelValue();
   }
+  setParentLabels(labels, model.metadata.namespace, parent, mergeParent);
   model.metadata.labels = labels;
 
   const annotations = { ...(model.metadata.annotations || {}) };
-  const setOrDelete = (key, value) => {
-    if (value) {
-      annotations[key] = value;
-    } else {
-      delete annotations[key];
-    }
-  };
 
-  setOrDelete(DESCRIPTION, description);
-  setOrDelete(ANNOTATIONS.DERIVED_FROM, derivedFrom);
-  setOrDelete(ANNOTATIONS.MERGED_FROM, mergedFrom);
+  if (description) {
+    annotations[DESCRIPTION] = description;
+  } else {
+    delete annotations[DESCRIPTION];
+  }
   model.metadata.annotations = annotations;
 
   return model.save();

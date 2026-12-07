@@ -10,18 +10,23 @@ import { RcSection } from '@components/RcSection';
 import { RcContentGroup } from '@components/Layout';
 import { _CREATE } from '@shell/config/query-params';
 import { isDefined, variableErrors } from '../../utils/validators';
-import { needsInputIn, toggledByNames } from '../../utils/template-variables';
+import { needsInputIn, toggledByNames, VARIABLE_WRAPPER } from '../../utils/template-variables';
 
 const MISC_GROUP = 'misc';
+
+// renders its slot unchanged, for variables that get no wrapper  
+const PassThrough = (_, { slots }) => slots.default?.();
 
 export default {
   name: 'UITemplateVariables',
 
   components: {
-    Variable, RcSection, RcContentGroup
+    Variable, RcSection, RcContentGroup, PassThrough
   },
+
+  inject: { variableWrapper: { from: VARIABLE_WRAPPER, default: null } },
   // error is emitted when an error occurs parsing or generating yaml. validation-passed corresponds to validation defined in the uitemplate spec
-  emits: ['validation-passed', 'update:value', 'update-variables', 'error'],
+  emits:  ['validation-passed', 'update:value', 'update-variables', 'error'],
 
   props: {
     // toboggan.md.template resource
@@ -81,7 +86,7 @@ export default {
     },
 
     // prefix of each variable's data-summary-id, see utils/form-summary.js
-    //  
+    //
     summaryScope: {
       type:    String,
       default: ''
@@ -355,7 +360,8 @@ export default {
         const values = (this.value || []).reduce(byName, (this.globalVariables || []).reduce(byName, {}));
         const definitions = [...this.variableDefinitions, ...(this.uitemplate?.spec?.variables || [])];
 
-        cache.set(key, needsInputIn(defs, values, definitions));
+        // a block holding a wrapped variable starts open, so the wrapper is seen  
+        cache.set(key, needsInputIn(defs, values, definitions) || defs.some((def) => this.wrapperFor(def).is !== 'PassThrough'));
       }
 
       return cache.get(key);
@@ -447,13 +453,20 @@ export default {
       };
     },
 
+    // override inputs belong to a global variable, which is wrapped where it is defined  
+    wrapperFor(variableDef) {
+      const props = this.variableWrapper && !this.resourceOverride ? this.variableWrapper.propsFor({ name: variableDef.name, scope: this.resourceScope || null }) : null;
+
+      return props ? { is: this.variableWrapper.component, props } : { is: 'PassThrough', props: {} };
+    },
+
     valueFor(variableDef) {
       return (this.value.find((variable) => variable.name === variableDef.name) || {}).value;
     },
 
     updateVariables(val, variableDef) {
       // a copy: after the first emit the parent holds this same array, so changing it in place and emitting it again triggers no update
-      //  
+      //
       const out = [...this.ownedVariables];
 
       const existingIdx = this.ownedVariables.findIndex((variable) => variable.name === variableDef.name);
@@ -571,25 +584,35 @@ export default {
               :expandable="false"
               :title="toggleTitle(run.toggles)"
             >
-              <Variable
+              <component
+                :is="wrapperFor(variableDef).is"
                 v-for="variableDef in run.defs"
                 :key="variableDef.name"
+                v-bind="wrapperFor(variableDef).props"
+              >
+                <Variable
+                  v-bind="variableProps(variableDef)"
+                  @update:value="e=>updateVariables(e, variableDef)"
+                  @validation-passed="updateErrors"
+                  @error="e=>$emit('error', e)"
+                />
+              </component>
+            </RcSection>
+          </template>
+          <template v-else>
+            <component
+              :is="wrapperFor(variableDef).is"
+              v-for="variableDef in run.defs"
+              :key="variableDef.name"
+              v-bind="wrapperFor(variableDef).props"
+            >
+              <Variable
                 v-bind="variableProps(variableDef)"
                 @update:value="e=>updateVariables(e, variableDef)"
                 @validation-passed="updateErrors"
                 @error="e=>$emit('error', e)"
               />
-            </RcSection>
-          </template>
-          <template v-else>
-            <Variable
-              v-for="variableDef in run.defs"
-              :key="variableDef.name"
-              v-bind="variableProps(variableDef)"
-              @update:value="e=>updateVariables(e, variableDef)"
-              @validation-passed="updateErrors"
-              @error="e=>$emit('error', e)"
-            />
+            </component>
           </template>
         </template>
       </component>

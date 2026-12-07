@@ -52,7 +52,12 @@ export default {
       type:    Boolean,
       default: false
     },
-    // null: the row cannot be moved TODO nb review
+    // false: always expanded, without a toggle  
+    collapsible: {
+      type:    Boolean,
+      default: true
+    },
+    // null: the row cannot be moved  
     canMoveUp: {
       type:    Boolean,
       default: null
@@ -61,7 +66,7 @@ export default {
       type:    Boolean,
       default: null
     },
-    // [{ id, label, status }] TODO nb review
+    // [{ id, label, status }]  
     references: {
       type:    Array,
       default: () => []
@@ -73,6 +78,11 @@ export default {
     preview: {
       type:    Object,
       default: null
+    },
+    // the versions a part can be taken from; without a version merged in, theirs is the base and is left out  
+    sides: {
+      type:    Array,
+      default: () => SIDES
     },
   },
 
@@ -92,7 +102,7 @@ export default {
       immediate: true
     },
 
-    // the dumped text changes only when the content does, so a new but equal result keeps unapplied typing TODO nb review
+    // the dumped text changes only when the content does, so a new but equal result keeps unapplied typing  
     resultYaml() {
       if (this.expanded) {
         this.seedYaml();
@@ -118,19 +128,20 @@ export default {
     badges() {
       const out = [];
 
+      // a change badge takes the colour of the version that made it; the category is in its text  
       [['ours', 'uitemplate.merge.badge.ours'], ['theirs', 'uitemplate.merge.badge.theirs']].forEach(([side, key]) => {
         (this.row.categories[side] || []).forEach((category) => {
           out.push({
-            label:  this.t(key, { category: this.t(`uitemplate.merge.category.${ category }`) }),
-            status: category === 'added' ? 'success' : category === 'removed' ? 'warning' : 'info'
+            label: this.t(key, { category: this.t(`uitemplate.merge.category.${ category }`) }), status: 'info', side
           });
         });
       });
       if (this.status === 'conflict') {
         out.push({ label: this.t('uitemplate.merge.badge.conflict'), status: 'error' });
       }
+      // green is the new version, which a hand edit belongs to  
       if (this.row.edited !== undefined) {
-        out.push({ label: this.t('uitemplate.merge.badge.edited'), status: 'info' });
+        out.push({ label: this.t('uitemplate.merge.badge.edited'), status: 'success' });
       }
 
       return out;
@@ -140,7 +151,7 @@ export default {
       return this.row.parts.map((part) => ({
         part,
         label: part === 'item' ? '' : this.t(`uitemplate.merge.part.${ part }`),
-        sides: SIDES.map((side) => ({ side, label: this.t(SOURCE_KEYS[side]) })),
+        sides: this.sides.map((side) => ({ side, label: this.t(SOURCE_KEYS[side]) })),
       }));
     },
 
@@ -150,7 +161,7 @@ export default {
         { label: this.t('uitemplate.merge.compareBaseOurs'), value: 'baseOurs' },
         { label: this.t('uitemplate.merge.compareBaseTheirs'), value: 'baseTheirs' },
         { label: this.t('uitemplate.merge.compareOursTheirs'), value: 'oursTheirs' },
-      ];
+      ].filter((o) => this.sides.includes('theirs') || !COMPARE[o.value].includes('theirs'));
     },
 
     diffSides() {
@@ -170,15 +181,15 @@ export default {
   },
 
   methods: {
-    // YamlEditor reads its value prop only on mount, so a mounted editor is updated through updateValue TODO nb review
+    // YamlEditor reads its value prop only on mount, so a mounted editor is updated through updateValue  
     seedYaml() {
       this.yaml = this.resultYaml;
       this.yamlErrors = [];
       this.$refs.yamlEditor?.updateValue(this.yaml);
     },
 
-    // the edited item keeps its name TODO nb review
-    // resource defaults stay a list of entries of this resource TODO nb review
+    // the edited item keeps its name  
+    // resource defaults stay a list of entries of this resource  
     keyErrors(parsed) {
       if (this.row.kind === 'resourceDefaults') {
         return Array.isArray(parsed) && parsed.every((e) => e?.name === this.row.key) ? [] : [this.t('uitemplate.merge.keyChanged')];
@@ -220,6 +231,7 @@ export default {
   >
     <div class="merge-row__header">
       <RcButton
+        v-if="collapsible"
         type="button"
         variant="ghost"
         size="small"
@@ -241,6 +253,7 @@ export default {
           v-for="(badge, i) in badges"
           :key="i"
           :status="badge.status"
+          :class="badge.side && `merge-row__badge--${ badge.side }`"
         >
           {{ badge.label }}
         </RcStatusBadge>
@@ -267,6 +280,7 @@ export default {
           type="button"
           size="small"
           :variant="row.pick[picker.part] === s.side && row.edited === undefined ? 'primary' : 'secondary'"
+          :class="`merge-row__pick--${ s.side }`"
           :aria-pressed="row.pick[picker.part] === s.side"
           :data-testid="`merge-row-pick-${ row.id }-${ picker.part }-${ s.side }`"
           @click="$emit('pick', picker.part, s.side)"
@@ -396,6 +410,33 @@ export default {
 </template>
 
 <style lang="scss" scoped>
+@import './merge-colors';
+
+// the colours come from .template-merge, or from the compare drawer, which sets them too  
+.merge-row__badge {
+  &--ours {
+    @include merge-side-badge(var(--merge-ours));
+  }
+
+  &--theirs {
+    @include merge-side-badge(var(--merge-theirs));
+  }
+}
+
+.merge-row__pick {
+  &--ours {
+    @include merge-side-button(var(--merge-ours-strong));
+  }
+
+  &--theirs {
+    @include merge-side-button(var(--merge-theirs-strong));
+  }
+
+  &--base {
+    @include merge-side-button(var(--merge-base-strong));
+  }
+}
+
 .merge-row {
   border-left: 4px solid transparent;
   padding: var(--gap) var(--gap-md);

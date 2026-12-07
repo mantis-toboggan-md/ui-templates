@@ -24,8 +24,8 @@ const typeMatches = (schema, value) => {
 
 /**
  * errors of value against the definition def
- * variableErrors skips a value equal to the schema default and checks neither enum nor type TODO nb review
- * an empty value is no value, so it has no errors TODO nb review
+ * variableErrors skips a value equal to the schema default and checks neither enum nor type  
+ * an empty value is no value, so it has no errors  
  */
 export const valueErrors = (t, def, value, key = fieldLabel(def)) => {
   if (isEmptyValue(value)) {
@@ -52,7 +52,7 @@ export const defaultErrors = (t, def) => {
 
 /**
  * spec without defaults and resourceDefaults values that fail their definitions
- * @returns { spec, warnings: [{ key, message }] } TODO nb review
+ * @returns { spec, warnings: [{ key, message }] }  
  */
 export const dropInvalidDefaults = (t, spec = {}) => {
   const out = jsonClone(spec) || {};

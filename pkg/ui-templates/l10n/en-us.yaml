@@ -39,6 +39,10 @@ uitemplate:
     makeDefaultDescription: The series opens on this version when a resource is created from it.
   edit:
     templateNotFound: 'The template {template} that created this resource was not found.'
+  rebase:
+    option: Rebase onto new template
+    description: Make a new template from the version these resources were created with, then move them onto it. The values in this form become its defaults.
+    create: Create new template
   values:
     reviewNote: 'The form values are also saved in ConfigMap {configMap}, so these resources can be edited with this template.'
     notSaved: 'The form values could not be saved in ConfigMap {configMap}. The resources were created, but they cannot be edited with this template.'
@@ -85,20 +89,75 @@ uitemplate:
   merge:
     newVersion: New version
     version: Version
-    name: Name
+    name: 'Saved as the template {name}'
     description: Description
     defaultDescription: 'Merge of {ours} and {theirs}.'
+    defaultDescriptionEdit: 'Made from {ours}.'
+    noMerge: None (your version only)
     versionRequired: Version is required.
-    nameRequired: Name is required.
-    inputs: Versions to merge
+    yours: Your version
+    previewOutput: Preview output
+    previewOutputEmpty: The new version creates no objects with these values.
+    color: Color
+    initialLabel: Initial
+    colorblind: Colorblind mode
+    colorblindDescription: Show each version's initial next to its icon.
+    initial:
+      ours: y
+      theirs: t
+      base: b
+      edited: e
     base: Common base
+    baseReason:
+      lineage: 'The nearest version that yours and {theirs} were both made from.'
+      lineageMany: 'The newest of {count} nearest versions that yours and {theirs} were both made from.'
+      version: No shared parent is recorded, so the base is chosen from the version name.
+      applied: No shared parent is recorded, so the base is the version this resource was created with.
+      none: No shared parent is recorded. Choose the common base.
+      manual: Chosen by hand. It stays when Merge with changes.
+      contained: '{theirs} is already part of your version. There is nothing to merge.'
+    baseHelp: >-
+      Changes made in one version only are taken; different changes in both are conflicts. Parents are read from the
+      toboggan.md/parent and toboggan.md/merge-parent labels.
     merge: Merge with
+    lineage:
+      title: Version history
+      label: Versions and the versions they were made from
+      madeFrom: 'Made from {versions}.'
+      role:
+        result: New version
+        ours: Yours
+        theirs: Theirs
+        base: Common base
     ours: 'Your version: {version}'
     oursApply: '{version} with the values of {name}'
     prefer: On conflict use
     preferOurs: Yours
     preferTheirs: Theirs
     showUnchanged: Show unchanged
+    view: View
+    patchesReading: '{count, plural, =1 {Patch that reads this variable} other {# patches that read this variable}}'
+    viewCompact: Compact
+    viewExpanded: Expanded
+    mergeSummary:
+      title: Merge summary
+      panelLabel: Merge changes
+      resolved: '{resolved} of {total} conflicts resolved'
+      noConflicts: No conflicts
+      state:
+        conflict: Conflict, not resolved
+        resolved: Conflict, resolved
+        added: Added
+        removed: Removed
+        changed: Changed
+      list:
+        conflict: '{count, plural, =1 {1 conflict} other {# conflicts}}'
+        added: '{count} added'
+        removed: '{count} removed'
+        changed: '{count} changed'
+    otherConflicts: '{count, plural, =1 {1 conflict is} other {# conflicts are}} in resources, patches or resource defaults. The compact view shows them.'
+    action:
+      compare: Compare and edit
     summary: '{conflicts} conflicts, {changed} changed, {unchanged} unchanged'
     noChanges: No changes.
     section:
@@ -118,6 +177,26 @@ uitemplate:
       theirs: 'Theirs: {category}'
       conflict: Conflict
       edited: Edited
+    icon:
+      definition: Definition
+      default: Default
+      patch: 'Patch {name}'
+      tooltip: '{change}; {source}.'
+      next: 'Select to use {side}.'
+      side:
+        ours: your version
+        theirs: their version
+        base: the base version
+        edited: the edited version
+      change:
+        added: '{part} added'
+        modified: '{part} modified'
+        removed: '{part} removed'
+      source:
+        ours: using your version
+        theirs: using their version
+        base: using the base version
+        edited: using an edited version
     category:
       added: added
       removed: removed
@@ -155,20 +234,16 @@ uitemplate:
     reads: Reads
     moveUp: Move up
     moveDown: Move down
-    warnings: Changes made to the new version
     droppedDefault: 'The default of {name} was removed: {error}'
     droppedResourceDefault: 'A {resource} default was removed: {error}'
     unknownResource: 'The new version has no resource {resource}.'
     unknownVariable: '{name} is not a variable of {resource}.'
     unknownOverride: '{name} cannot be overridden on {resource}.'
-    dangling: '{type} {key} refers to {ref}, which the new version does not define.'
     notInEnum: '"{key}" is not one of the allowed values.'
     wrongType: '"{key}" is not of type {type}.'
     save: Save version
     saveAndReview: Create version and review changes
     cancel: Cancel
-    updateApply: Update with merge
-    updateApplyDisabled: Select the version this resource was created with first.
     createBanner: New templates are created from YAML, or with Save as template in a Create from Template form.
     output:
       title: Changes to the resources

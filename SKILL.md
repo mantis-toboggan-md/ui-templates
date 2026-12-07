@@ -261,8 +261,11 @@ in a browser for object lists.
   version to the top of the Version select.
 - **Merge view.** Edit on a template merges two versions of its series with a common base and saves the
   result as a new version. Rows are matched by name, so keep variable, resource and patch names stable
-  across versions. Saved versions record `toboggan.md/derived-from` (the version saved from) and, from a
-  merge, `toboggan.md/merged-from` (the version merged in); the next merge uses them to prefill the base.
+  across versions. The base is the nearest version both were made from, found through two labels whose
+  values are template names in the same namespace: `toboggan.md/parent` (the version saved from) and
+  `toboggan.md/merge-parent` (the version merged in). The UI sets them when it saves a version. In a file,
+  set them by hand when a version is made from another: `toboggan.md/parent: rke2-capa-2-0-0`. Keep names
+  of versions that are parents at 63 characters or fewer (the limit of a label value).
 - **Default version.** The label `toboggan.md/default-version` holds the UTC time the version became the
   default, ISO 8601 basic format, quoted: `'20261030T221034Z'` (`'20261030'` is midnight UTC). Label values
   allow only `[A-Za-z0-9._-]`, so not `2026-10-30T22:10:34Z`. The latest label time in the series wins;

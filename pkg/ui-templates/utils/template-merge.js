@@ -1,4 +1,4 @@
-// no imports: the file also runs in plain node TODO nb review
+// no imports: the file also runs in plain node  
 
 export const jsonClone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
@@ -256,8 +256,8 @@ const sameRelativeOrder = (a, b) => {
   return inA.every((k, i) => k === inB[i]);
 };
 
-// order: theirs, then keys of ours and base after their nearest preceding key TODO nb review
-// ours goes first when only ours reordered keys of base TODO nb review
+// order: theirs, then keys of ours and base after their nearest preceding key  
+// ours goes first when only ours reordered keys of base  
 export const mergeOrder = (theirs = [], ours = [], base = []) => {
   const oursFirst = sameRelativeOrder(theirs, base) && !sameRelativeOrder(ours, base);
   const [first, second] = oursFirst ? [ours, theirs] : [theirs, ours];
@@ -476,7 +476,7 @@ export const requestedResourcesFromDefaults = (spec = {}) => (spec.resourceDefau
   return all;
 }, {});
 
-// a boolean without a default is false, as in the variables form TODO nb review
+// a boolean without a default is false, as in the variables form  
 export const defaultValues = (spec = {}) => (spec.variables || []).reduce((all, v) => {
   const schema = v.schema?.openAPIV3Schema || {};
   const value = schema.type === 'boolean' && !schema.default ? false : schema.default;
@@ -490,32 +490,233 @@ export const defaultValues = (spec = {}) => (spec.variables || []).reduce((all, 
 
 const createdAt = (t) => t?.metadata?.creationTimestamp || '';
 
+// parent labels hold a name, resolved in the namespace of the template that carries the label  
+const refOf = (t) => `${ t?.metadata?.namespace || '' }/${ t?.metadata?.name || '' }`;
+
 /**
- * base version for a merge into ours
- * @param annotations annotation names whose value is a template id, in priority order TODO nb review
+ * t, then every version reachable from it through the parent labels  
+ * labels can be edited, so a cycle is possible; each version is visited once  
+ * @param parentLabels names of the labels whose value is the name of a parent  
  */
-export const suggestBase = (ours, versions = [], annotations = []) => {
-  const byId = (id) => versions.find((t) => t.id === id && t.id !== ours?.id);
+export const ancestorsOf = (t, versions = [], parentLabels = []) => {
+  const byRef = new Map(versions.map((v) => [refOf(v), v]));
+  const found = new Map();
+  const queue = t ? [t] : [];
 
-  for (const name of annotations) {
-    const found = byId(ours?.metadata?.annotations?.[name]);
+  while (queue.length) {
+    const v = queue.shift();
 
-    if (found) {
-      return found;
+    if (!found.has(refOf(v))) {
+      found.set(refOf(v), v);
+      parentLabels.forEach((label) => {
+        const name = v.metadata?.labels?.[label];
+        const parent = name && byRef.get(`${ v.metadata?.namespace || '' }/${ name }`);
+
+        if (parent) {
+          queue.push(parent);
+        }
+      });
     }
   }
 
-  const oursVersion = ours?.spec?.version || '';
-
-  return versions.filter((t) => t.id !== ours?.id && t.spec?.version && oursVersion.startsWith(`${ t.spec.version }-`))
-    .sort((a, b) => b.spec.version.length - a.spec.version.length)[0] || null;
+  return [...found.values()];
 };
 
-export const suggestTheirs = (ours, base, versions = []) => [...versions]
-  .filter((t) => t.id !== ours?.id && t.id !== base?.id)
-  .sort((a, b) => createdAt(b).localeCompare(createdAt(a)))[0] || null;
+/**
+ * the nearest version ours and theirs were both made from, chosen as git merge-base does  
+ * without a shared parent: the version whose spec.version plus '-' is the longest prefix of ours', e.g. 2.0.0 for 2.0.0-happycorp  
+ * @param versions every version a parent label may name  
+ * @returns { base, reason: 'lineage' | 'version' | 'none', count }; count above 1 follows criss-cross merges  
+ */
+export const mergeBase = (ours, theirs, versions = [], parentLabels = []) => {
+  if (!ours || !theirs) {
+    return {
+      base: null, reason: 'none', count: 0
+    };
+  }
+  const theirsRefs = new Set(ancestorsOf(theirs, versions, parentLabels).map(refOf));
+  const shared = ancestorsOf(ours, versions, parentLabels).filter((v) => theirsRefs.has(refOf(v)));
+  // a shared version that is an ancestor of another shared version is further away  
+  const nearest = shared.filter((v) => !shared.some((o) => refOf(o) !== refOf(v) && ancestorsOf(o, versions, parentLabels).some((a) => refOf(a) === refOf(v))));
 
-// live reduced to the keys gen sets, so fields added by controllers do not show as changes TODO nb review
+  if (nearest.length) {
+    return {
+      base: nearest.sort((a, b) => createdAt(b).localeCompare(createdAt(a)))[0], reason: 'lineage', count: nearest.length
+    };
+  }
+
+  const oursVersion = ours.spec?.version || '';
+  const base = versions.filter((t) => refOf(t) !== refOf(ours) && t.spec?.version && oursVersion.startsWith(`${ t.spec.version }-`))
+    .sort((a, b) => b.spec.version.length - a.spec.version.length)[0] || null;
+
+  return {
+    base, reason: base ? 'version' : 'none', count: base ? 1 : 0
+  };
+};
+
+// key of the version a merge will save; refOf never returns it  
+export const LINEAGE_RESULT = '';
+
+/**
+ * the versions around a merge as a git graph: a position in time for each version, and a slot across the lanes  
+ * three bands of slots, in order: versions only theirs was made from, versions both were made from, versions only ours was made from  
+ * the new version is in the middle band, so the lines of ours and theirs fork from the base and join in it  
+ * a version and the first parent it was saved from, in the same band, are one line in one lane, whatever their creation times  
+ * versions older than base are left out, except those a shown version branches from  
+ * @param withResult adds the new version, with ours and theirs as its parents  
+ * @returns {{ nodes: { key, template, x, y, band, roles }[], edges: { from, to, laneY, merge, result, band }[], columns, slots }}  
+ *   nodes oldest first; x: position in time, 0 = oldest; y: slot, 0 = the outermost theirs lane; roles: 'result' | 'ours' | 'theirs' | 'base'  
+ *   from: the child, to: the parent, each { x, y }; laneY: the slot the line runs along between the bends at its ends  
+ *   edge band: the band of the end that is not shared, so lines into the new version take the colour of their side  
+ */
+export const lineageGraph = ({
+  ours, theirs, base, withResult = false, versions = [], parentLabels = []
+} = {}) => {
+  const byRef = new Map(versions.map((v) => [refOf(v), v]));
+  const parentsOf = (t) => parentLabels.map((label) => t.metadata?.labels?.[label]).filter(Boolean)
+    .map((name) => byRef.get(`${ t.metadata?.namespace || '' }/${ name }`)).filter(Boolean);
+  const shown = new Map();
+
+  [ours, theirs, base].filter(Boolean).forEach((t) => ancestorsOf(t, versions, parentLabels).forEach((v) => shown.set(refOf(v), v)));
+
+  if (base) {
+    const older = new Set(ancestorsOf(base, versions, parentLabels).map(refOf).filter((r) => r !== refOf(base)));
+    const branchedFrom = new Set([...shown.values()].filter((v) => refOf(v) !== refOf(base) && !older.has(refOf(v))).flatMap(parentsOf).map(refOf));
+
+    older.forEach((r) => {
+      if (!branchedFrom.has(r)) {
+        shown.delete(r);
+      }
+    });
+  }
+
+  const parents = new Map([...shown].map(([r, v]) => [r, parentsOf(v).map(refOf).filter((p) => shown.has(p))]));
+
+  // with nothing merged the new version has yours as its only parent  
+  if (withResult && ours) {
+    parents.set(LINEAGE_RESULT, [refOf(ours), ...(theirs ? [refOf(theirs)] : [])]);
+  }
+
+  // children before parents, newest first among the versions ready to place  
+  const rank = (key) => (key === LINEAGE_RESULT ? '9999' : createdAt(shown.get(key)));
+  const newestFirst = (a, b) => rank(b).localeCompare(rank(a));
+  const children = new Map([...parents.keys()].map((k) => [k, 0]));
+
+  parents.forEach((ps) => ps.forEach((p) => children.set(p, children.get(p) + 1)));
+
+  const order = [];
+  const ready = [...children.keys()].filter((k) => !children.get(k));
+
+  while (ready.length) {
+    ready.sort(newestFirst);
+    const key = ready.shift();
+
+    order.push(key);
+    parents.get(key).forEach((p) => {
+      children.set(p, children.get(p) - 1);
+      if (!children.get(p)) {
+        ready.push(p);
+      }
+    });
+  }
+  // a cycle made by editing labels leaves versions unplaced; they go last  
+  order.push(...[...parents.keys()].filter((k) => !order.includes(k)).sort(newestFirst));
+
+  const oursRefs = new Set(ours ? ancestorsOf(ours, versions, parentLabels).map(refOf) : []);
+  const theirsRefs = new Set(theirs ? ancestorsOf(theirs, versions, parentLabels).map(refOf) : []);
+  // the new version, and a base neither was made from, are drawn with the shared versions  
+  const bandOf = (key) => {
+    if (oursRefs.has(key) === theirsRefs.has(key)) {
+      return 'shared';
+    }
+
+    return theirsRefs.has(key) ? 'theirs' : 'ours';
+  };
+
+  const col = new Map(order.map((key, i) => [key, order.length - 1 - i]));
+
+  // lines are formed newest first, so a version saved from twice continues the line of its newest child  
+  const lineOf = new Map();
+  const lines = [];
+
+  order.forEach((key) => {
+    if (lineOf.has(key)) {
+      return;
+    }
+    const line = {
+      band: bandOf(key), keys: [], from: col.get(key), to: col.get(key)
+    };
+
+    lines.push(line);
+    for (let k = key; k !== undefined && !lineOf.has(k) && bandOf(k) === line.band; k = parents.get(k)[0]) {
+      lineOf.set(k, line);
+      line.keys.push(k);
+      line.from = Math.min(line.from, col.get(k));
+      line.to = Math.max(line.to, col.get(k));
+    }
+  });
+
+  // a link leaves the parent at once and runs in the lane of the child  
+  // a version of the child's line in the way moves it to the lane of the parent; with both in the way it is drawn across  
+  const inTheWay = (line, from, to) => line.keys.some((k) => col.get(k) > from && col.get(k) < to);
+  const links = [];
+
+  order.forEach((key) => parents.get(key).forEach((p, n) => {
+    const [cx, px] = [col.get(key), col.get(p)];
+    const via = cx - px > 1 ? [lineOf.get(key), lineOf.get(p)].find((line) => !inTheWay(line, px, cx)) || null : null;
+
+    if (via) {
+      via.from = Math.min(via.from, px);
+      via.to = Math.max(via.to, cx);
+    }
+    links.push({
+      key, parent: p, via, merge: n > 0
+    });
+  }));
+
+  // each line takes the lowest lane of its band that no other line uses in its columns  
+  const lanes = {
+    theirs: [], shared: [], ours: []
+  };
+
+  lines.forEach((line) => {
+    const used = lanes[line.band];
+    const lane = [...used.keys(), used.length].find((i) => !(used[i] || []).some((o) => o.from <= line.to && line.from <= o.to));
+
+    used[lane] = [...(used[lane] || []), line];
+    line.lane = lane;
+  });
+
+  const theirsLanes = lanes.theirs.length;
+  const sharedLanes = lanes.shared.length;
+  // lane 0 of theirs and of ours is next to the middle band; further lanes move outward  
+  const slot = ({ band, lane }) => {
+    if (band === 'theirs') {
+      return theirsLanes - 1 - lane;
+    }
+
+    return band === 'shared' ? theirsLanes + lane : theirsLanes + sharedLanes + lane;
+  };
+  const at = (key) => ({ x: col.get(key), y: slot(lineOf.get(key)) });
+  const roles = (key) => (key === LINEAGE_RESULT ? ['result'] : [['ours', ours], ['theirs', theirs], ['base', base]].filter(([, t]) => t && refOf(t) === key).map(([role]) => role));
+  const nodes = order.map((key) => ({
+    key, template: shown.get(key) || null, band: bandOf(key), roles: roles(key), ...at(key)
+  })).reverse();
+  const edges = links.map((l) => ({
+    from:   at(l.key),
+    to:     at(l.parent),
+    laneY:  l.via ? slot(l.via) : at(l.parent).y,
+    merge:  l.merge,
+    result: l.key === LINEAGE_RESULT,
+    band:   bandOf(l.key) === 'shared' ? bandOf(l.parent) : bandOf(l.key),
+  }));
+
+  return {
+    nodes, edges, columns: order.length, slots: theirsLanes + sharedLanes + lanes.ours.length
+  };
+};
+
+// live reduced to the keys gen sets, so fields added by controllers do not show as changes  
 export const projectOnto = (live, gen) => {
   if (isPlainObject(live) && isPlainObject(gen)) {
     return Object.keys(gen).filter((k) => k in live).reduce((all, k) => ({ ...all, [k]: projectOnto(live[k], gen[k]) }), {});

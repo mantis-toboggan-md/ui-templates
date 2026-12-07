@@ -6,6 +6,8 @@ kind: Template
 metadata:
   name: rke2-capa-2-0-0-happycorp-uiux-dev-conrad
   namespace: default
+  labels:
+    toboggan.md/parent: rke2-capa-2-0-0-happycorp-uiux-dev
   annotations:
     field.cattle.io/description: >-
       Conrad Lee's UI/UX dev cluster, pre-filled: UI/UX dev (rke2-capa 2.0.0-happycorp-uiux-dev) with Conrad's

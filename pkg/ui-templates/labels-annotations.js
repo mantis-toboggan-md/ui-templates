@@ -14,9 +14,13 @@ export const ANNOTATIONS = {
   ITEM_ORDER:          'toboggan.md/item-order', // comma-separated field order of each item of an array of objects
   TEMPLATE:            'toboggan.md/template', // on created resources: namespace/name of the template that created them
   TEMPLATE_VALUES:     'toboggan.md/template-values', // on created resources: namespace/name of the configmap holding the form values
-  DERIVED_FROM:        'toboggan.md/derived-from', // on templates: id of the version this one was saved from TODO nb review
-  MERGED_FROM:         'toboggan.md/merged-from', // on templates: id of the version merged into derived-from to make this one TODO nb review
 };
 
-// on templates: utc time the version became the default of its series, e.g. 20261030T221034Z
-export const LABELS = { DEFAULT_VERSION: 'toboggan.md/default-version' };
+export const LABELS = {
+  // on templates: utc time the version became the default of its series, e.g. 20261030T221034Z
+  DEFAULT_VERSION: 'toboggan.md/default-version',
+  // on templates: name of the version this one was saved from, in the same namespace  
+  PARENT:          'toboggan.md/parent',
+  // on templates: name of the version merged into the parent to make this one, in the same namespace  
+  MERGE_PARENT:    'toboggan.md/merge-parent',
+};

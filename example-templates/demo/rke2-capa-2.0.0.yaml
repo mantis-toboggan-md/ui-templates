@@ -5,6 +5,8 @@ kind: Template
 metadata:
   name: rke2-capa-2-0-0
   namespace: default
+  labels:
+    toboggan.md/parent: rke2-capa
   annotations:
     field.cattle.io/description: >-
       RKE2 on AWS through Cluster API Provider AWS, with guidance for the advanced options. Creates the AWSCluster,

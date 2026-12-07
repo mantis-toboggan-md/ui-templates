@@ -1,0 +1,352 @@
+# web-app 1.1.0: web-app-1.0.0.yaml with a readiness probe, an optional memory limit and a larger default memory
+# reservation.
+# compare with: diff web-app-1.0.0.yaml web-app-1.1.0.yaml
+# added: the readinessProbe patch, GET /readyz on the http port; the memoryLimit variable and the resources.limits patch
+# changed: the memoryRequest default, 64Mi to 128Mi, and its description
+# conflicts with a Deployment created from 1.0.0 with another memory reservation: see REBASE.md
+# default: the default version of web-app since 2026-12-01 09:00 UTC, so a version saved later without the label
+#   does not become the version a rebase merges with
+apiVersion: toboggan.md/v1
+kind: Template
+metadata:
+  name: web-app-1-1-0
+  namespace: default
+  labels:
+    toboggan.md/default-version: '20261201T090000Z'
+    toboggan.md/parent: web-app-1-0-0
+  annotations:
+    field.cattle.io/description: >-
+      The podinfo web application: a Deployment, a ClusterIP Service on port 80, and a ConfigMap with the port, page
+      message, page color and log level, read by the container as environment variables. Set the image, the number
+      of pods and the CPU and memory each pod reserves. New in 1.1.0: a pod receives traffic only after podinfo
+      reports it is ready, memory can be limited, and each pod reserves 128Mi of memory unless set otherwise.
+spec:
+  series: web-app
+  version: 1.1.0
+  resources:
+    - name: Deployment
+      k8s-type: apps.deployment
+      min: 1
+      max: 1
+      required: true
+      template: |-
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {}
+          template:
+            metadata:
+              labels: {}
+            spec:
+              containers:
+                - name: podinfo
+                  image: REPLACE_ME
+                  ports:
+                    - name: http
+                      containerPort: 9898
+                      protocol: TCP
+                  envFrom:
+                    - configMapRef:
+                        name: REPLACE_ME
+                  resources:
+                    requests: {}
+    # the Service and the ConfigMap have no variables, so the form shows no section for them
+    # min 0 keeps the template off the Service and ConfigMap list pages; their instances come from resourceDefaults
+    - name: Service
+      k8s-type: service
+      min: 0
+      max: 1
+      required: false
+      template: |-
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+          annotations: {}
+        spec:
+          type: ClusterIP
+          selector: {}
+          ports:
+            - name: http
+              protocol: TCP
+              port: 80
+              targetPort: http
+    - name: ConfigMap
+      k8s-type: configmap
+      min: 0
+      max: 1
+      required: false
+      template: |-
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: REPLACE_ME
+          namespace: default
+        data: {}
+  resourceDefaults:
+    - name: Deployment
+    - name: Service
+    - name: ConfigMap
+  variables:
+    # Deployment
+    - name: name
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Name
+      schema:
+        openAPIV3Schema:
+          description: Lowercase letters, numbers and hyphens, starting with a letter. The name of the Deployment and the Service, and the start of the ConfigMap name.
+          type: string
+          maxLength: 63
+          pattern: '^[a-z]([-a-z0-9]*[a-z0-9])?$'
+    - name: namespace
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Namespace
+      schema:
+        openAPIV3Schema:
+          description: The namespace of the Deployment, the Service and the ConfigMap. It must exist.
+          type: string
+          default: default
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    - name: replicas
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Deployment
+          toboggan.md/label: Replicas
+      schema:
+        openAPIV3Schema:
+          description: The number of pods to run.
+          type: integer
+          default: 1
+          minimum: 0
+
+    # Container
+    - name: image
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/label: Container Image
+      schema:
+        openAPIV3Schema:
+          description: A podinfo image, with its registry and tag.
+          type: string
+          default: ghcr.io/stefanprodan/podinfo:6.7.0
+    - name: port
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Container
+          toboggan.md/label: Container Port
+      schema:
+        openAPIV3Schema:
+          description: The port podinfo listens on, written to the ConfigMap as PODINFO_PORT. The Service listens on port 80 and forwards to this port.
+          type: integer
+          default: 9898
+          minimum: 1024
+          maximum: 65535
+
+    # Settings: each value is a key of the ConfigMap
+    - name: message
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Settings
+          toboggan.md/label: Page Message
+      schema:
+        openAPIV3Schema:
+          description: Text shown on podinfo's page, written as PODINFO_UI_MESSAGE. Leave empty for podinfo's own greeting.
+          type: string
+          maxLength: 200
+    - name: color
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Settings
+          toboggan.md/label: Page Color
+      schema:
+        openAPIV3Schema:
+          description: Background color of podinfo's page as '#' and six hexadecimal digits, written as PODINFO_UI_COLOR.
+          type: string
+          default: '#34577c'
+          pattern: '^#[0-9a-fA-F]{6}$'
+    - name: logLevel
+      required: true
+      metadata:
+        annotations:
+          toboggan.md/section: Settings
+          toboggan.md/label: Log Level
+      schema:
+        openAPIV3Schema:
+          description: The lowest level podinfo writes to its log, written as PODINFO_LEVEL.
+          type: string
+          default: info
+          enum:
+            - debug
+            - info
+            - warn
+            - error
+
+    # Resources
+    - name: cpuRequest
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Requests
+          toboggan.md/label: CPU Reservation
+          toboggan.md/docs: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+      schema:
+        openAPIV3Schema:
+          description: CPU the scheduler reserves for each pod, for example 250m or 1.
+          type: string
+          default: 100m
+          pattern: '^[0-9]+(\.[0-9]+)?m?$'
+    - name: memoryRequest
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Requests
+          toboggan.md/label: Memory Reservation
+      schema:
+        openAPIV3Schema:
+          description: >-
+            Memory the scheduler reserves for each pod, for example 256Mi. When a node runs short of memory, pods that
+            use more than they reserve are evicted first.
+          type: string
+          default: 128Mi
+          pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+    - name: memoryLimit
+      required: false
+      metadata:
+        annotations:
+          toboggan.md/section: Resources
+          toboggan.md/group: Limits
+          toboggan.md/label: Memory Limit
+      schema:
+        openAPIV3Schema:
+          description: The container is stopped when it uses more memory than this, for example 512Mi. Leave empty for no limit.
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?(k|M|G|T|Ki|Mi|Gi|Ti)?$'
+  patches:
+    # Deployment
+    - name: 'Deployment:metadata.name'
+      path: 'metadata.name'
+      target: Deployment
+      template: '{{variables.name}}'
+    - name: 'Deployment:metadata.namespace'
+      path: 'metadata.namespace'
+      target: Deployment
+      template: '{{variables.namespace}}'
+    - name: 'Deployment:spec.replicas'
+      path: 'spec.replicas'
+      target: Deployment
+      template: '{{variables.replicas}}'
+    # same selector label as the dashboard workload form
+    - name: 'Deployment:spec.selector.matchLabels'
+      path: 'spec.selector.matchLabels'
+      target: Deployment
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'Deployment:spec.template.metadata.labels'
+      path: 'spec.template.metadata.labels'
+      target: Deployment
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+    - name: 'Deployment:spec.template.spec.containers.0.image'
+      path: 'spec.template.spec.containers.0.image'
+      target: Deployment
+      template: '{{{json variables.image}}}'
+    - name: 'Deployment:spec.template.spec.containers.0.ports.0.containerPort'
+      path: 'spec.template.spec.containers.0.ports.0.containerPort'
+      target: Deployment
+      template: '{{variables.port}}'
+    - name: 'Deployment:spec.template.spec.containers.0.envFrom.0.configMapRef.name'
+      path: 'spec.template.spec.containers.0.envFrom.0.configMapRef.name'
+      target: Deployment
+      template: '{{variables.name}}-config'
+    # the Service sends traffic to a pod only while /readyz answers
+    - name: 'Deployment:spec.template.spec.containers.0.readinessProbe'
+      path: 'spec.template.spec.containers.0.readinessProbe'
+      target: Deployment
+      template: |-
+        httpGet:
+          path: /readyz
+          port: http
+        periodSeconds: 5
+        failureThreshold: 3
+    - name: 'Deployment:spec.template.spec.containers.0.resources.requests'
+      path: 'spec.template.spec.containers.0.resources.requests'
+      target: Deployment
+      template: |-
+        {{#if variables.cpuRequest}}
+        cpu: {{{json variables.cpuRequest}}}
+        {{/if}}
+        {{#if variables.memoryRequest}}
+        memory: {{{json variables.memoryRequest}}}
+        {{/if}}
+    - name: 'Deployment:spec.template.spec.containers.0.resources.limits'
+      path: 'spec.template.spec.containers.0.resources.limits'
+      target: Deployment
+      template: |-
+        {{#if variables.memoryLimit}}
+        memory: {{{json variables.memoryLimit}}}
+        {{/if}}
+
+    # Service: port 80 forwards to the container port named http
+    - name: 'Service:metadata.name'
+      path: 'metadata.name'
+      target: Service
+      template: '{{variables.name}}'
+    - name: 'Service:metadata.namespace'
+      path: 'metadata.namespace'
+      target: Service
+      template: '{{variables.namespace}}'
+    - name: 'Service:metadata.annotations'
+      path: 'metadata.annotations'
+      target: Service
+      template: |-
+        field.cattle.io/targetWorkloadIds: '["{{variables.namespace}}/{{variables.name}}"]'
+        management.cattle.io/ui-managed: 'true'
+    - name: 'Service:spec.selector'
+      path: 'spec.selector'
+      target: Service
+      template: 'workload.user.cattle.io/workloadselector: apps.deployment-{{variables.namespace}}-{{variables.name}}'
+
+    # ConfigMap: podinfo reads each key as a setting; ConfigMap values are strings
+    - name: 'ConfigMap:metadata.name'
+      path: 'metadata.name'
+      target: ConfigMap
+      template: '{{variables.name}}-config'
+    - name: 'ConfigMap:metadata.namespace'
+      path: 'metadata.namespace'
+      target: ConfigMap
+      template: '{{variables.namespace}}'
+    - name: 'ConfigMap:data.PODINFO_PORT'
+      path: 'data.PODINFO_PORT'
+      target: ConfigMap
+      template: '"{{variables.port}}"'
+    - name: 'ConfigMap:data.PODINFO_UI_MESSAGE'
+      path: 'data.PODINFO_UI_MESSAGE'
+      target: ConfigMap
+      template: '{{#if variables.message}}{{{json variables.message}}}{{/if}}'
+    - name: 'ConfigMap:data.PODINFO_UI_COLOR'
+      path: 'data.PODINFO_UI_COLOR'
+      target: ConfigMap
+      template: '{{{json variables.color}}}'
+    - name: 'ConfigMap:data.PODINFO_LEVEL'
+      path: 'data.PODINFO_LEVEL'
+      target: ConfigMap
+      template: '{{{json variables.logLevel}}}'

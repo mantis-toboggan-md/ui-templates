@@ -1,0 +1,33 @@
+// the colours of the versions in the merge views  
+// included on .template-merge and on the compare drawer, which the side panel renders outside it  
+// yours and theirs: two hues of the dashboard category palette that no merge state uses; an inline --merge-ours or --merge-theirs, from the colour pickers, replaces them  
+// green: the new version being made, and what was edited by hand for it  
+// the strong variants are mixed toward the text colour so lines and icons keep 3:1 contrast on the light and dark backgrounds  
+@mixin merge-colors {
+  --merge-theirs: rgba(var(--sizzle-6), 1);
+  --merge-ours: rgba(var(--sizzle-4), 1);
+  --merge-theirs-strong: color-mix(in srgb, var(--merge-theirs) 80%, var(--body-text));
+  --merge-ours-strong: color-mix(in srgb, var(--merge-ours) 80%, var(--body-text));
+  --merge-base-strong: var(--body-text);
+  --merge-new-strong: var(--success);
+}
+
+// an RcButton in a version's colour: filled while selected (primary), outlined otherwise (secondary)  
+// RcButton's variants read these variables, so they colour it without overriding its styles  
+@mixin merge-side-button($color) {
+  --primary: #{$color};
+  --primary-text: var(--body-bg);
+  --primary-hover-bg: color-mix(in srgb, #{$color} 80%, var(--body-text));
+  --primary-border: #{$color};
+  --secondary: var(--body-bg);
+  --secondary-hover: color-mix(in srgb, #{$color} 10%, var(--body-bg));
+  --secondary-border: #{$color};
+  --on-secondary: #{$color};
+}
+
+// an RcStatusBadge with status info in a version's colour: dark text on a light tint, the same in both themes, as the rc status badges  
+// RcStatusBadge reads --rc-info through v-bind on its root, so setting it on the root recolours it  
+@mixin merge-side-badge($color) {
+  --rc-info: color-mix(in srgb, #{$color} 60%, black);
+  --rc-info-secondary: color-mix(in srgb, #{$color} 10%, white);
+}
